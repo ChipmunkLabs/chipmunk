@@ -1,5 +1,7 @@
 # Chipmunk
 
+**Development attribution:** Every single Claude Code contributions to Chipmunk are made using my locally hosted AI models. Claude Code is the tool used to work with those models.
+
 Chipmunk is a local-first AI workspace in development. The idea is to run models on your own computer and pick up the same conversation from your other devices.
 
 ## Why I started Chipmunk
