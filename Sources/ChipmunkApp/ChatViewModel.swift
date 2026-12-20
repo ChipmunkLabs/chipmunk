@@ -98,6 +98,13 @@ final class ChatViewModel: ObservableObject {
 
     func confirmRename() {
         guard let id = pendingRenameID else { return }
+        // Session changes while a reply is in flight would be overwritten
+        // when the stream saves its captured snapshot.
+        guard !isStreaming else {
+            statusMessage = "Wait for the reply to finish, or stop it first."
+            pendingRenameID = nil
+            return
+        }
         Task {
             do {
                 let session = try await store.load(id: id)
@@ -120,6 +127,13 @@ final class ChatViewModel: ObservableObject {
 
     func confirmDelete() {
         guard let id = pendingDeleteID else { return }
+        // Deleting the session a stream is writing to would resurrect it
+        // when the stream saves its captured snapshot.
+        guard !isStreaming else {
+            statusMessage = "Wait for the reply to finish, or stop it first."
+            pendingDeleteID = nil
+            return
+        }
         Task {
             do {
                 try await store.delete(id: id)
@@ -140,6 +154,10 @@ final class ChatViewModel: ObservableObject {
     func send(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isStreaming else { return }
+        // Claim the stream synchronously: `isStreaming` must be true before
+        // the first await, or two quick sends both start from the same
+        // session snapshot and share draftReply / streamTask.
+        isStreaming = true
         Task { await sendAsync(trimmed) }
     }
 
@@ -147,7 +165,9 @@ final class ChatViewModel: ObservableObject {
         do {
             var session: Session
             if let current {
-                session = current
+                // Reload so a session deleted since the snapshot is not
+                // resurrected by the append.
+                session = try await store.load(id: current.id)
             } else {
                 session = try await store.create(
                     title: "New session",
@@ -161,21 +181,49 @@ final class ChatViewModel: ObservableObject {
             let model = selectedModel.isEmpty ? (session.model ?? "") : selectedModel
             guard !model.isEmpty else {
                 statusMessage = "Pick a model first."
+                isStreaming = false
                 return
             }
             session.model = model
-            isStreaming = true
             draftReply = ""
             statusMessage = "streaming…"
             streamTask = Task { [weak self] in
                 await self?.streamReply(session: session, model: model)
             }
         } catch {
+            isStreaming = false
             statusMessage = "Could not save message: \(error.localizedDescription)"
         }
     }
 
+    /// Persist the assistant reply. If the write fails, keep the reply
+    /// visible in the transcript in memory and surface the error instead
+    /// of silently dropping the generated answer.
+    private func saveAssistantMessage(
+        to session: Session, content: String, state: MessageState
+    ) async -> Bool {
+        do {
+            _ = try await store.appendAssistantMessage(
+                to: session, content: content, state: state
+            )
+            return true
+        } catch {
+            statusMessage = "Reply could not be saved: \(error.localizedDescription)"
+            if current?.id == session.id {
+                var updated = current!
+                updated.messages.append(ChatMessage(
+                    position: updated.nextEvent, role: .assistant,
+                    content: content, state: state
+                ))
+                updated.nextEvent += 1
+                current = updated
+            }
+            return false
+        }
+    }
+
     private func streamReply(session: Session, model: String) async {
+        var saveFailed = false
         do {
             let result = try await client.streamChat(
                 model: model,
@@ -188,44 +236,49 @@ final class ChatViewModel: ObservableObject {
             // streamChat only returns after a `done` record.
             let finalText = draftReply
             if result.malformed > 0 {
-                _ = try? await store.appendAssistantMessage(
+                saveFailed = !(await saveAssistantMessage(
                     to: session, content: finalText, state: .failed
-                )
-                statusMessage = "stream contained \(result.malformed) malformed line(s)"
-            } else {
-                _ = try? await store.appendAssistantMessage(
-                    to: session, content: finalText, state: .complete
-                )
+                ))
+                if !saveFailed {
+                    statusMessage = "stream contained \(result.malformed) malformed line(s)"
+                }
+            } else if await saveAssistantMessage(
+                to: session, content: finalText, state: .complete
+            ) {
                 statusMessage = "done"
             }
         } catch is CancellationError {
-            _ = try? await store.appendAssistantMessage(
+            saveFailed = !(await saveAssistantMessage(
                 to: session, content: draftReply, state: .interrupted
-            )
-            statusMessage = "stopped"
+            ))
+            if !saveFailed { statusMessage = "stopped" }
         } catch let ollamaError as OllamaError {
             if case .incomplete = ollamaError {
-                _ = try? await store.appendAssistantMessage(
+                saveFailed = !(await saveAssistantMessage(
                     to: session, content: draftReply, state: .interrupted
-                )
-                statusMessage = "stream ended without completion record"
+                ))
+                if !saveFailed {
+                    statusMessage = "stream ended without completion record"
+                }
             } else {
-                _ = try? await store.appendAssistantMessage(
+                saveFailed = !(await saveAssistantMessage(
                     to: session, content: draftReply, state: .failed
-                )
-                statusMessage = ollamaError.localizedDescription
+                ))
+                if !saveFailed { statusMessage = ollamaError.localizedDescription }
             }
         } catch {
-            _ = try? await store.appendAssistantMessage(
+            saveFailed = !(await saveAssistantMessage(
                 to: session, content: draftReply, state: .failed
-            )
-            statusMessage = error.localizedDescription
+            ))
+            if !saveFailed { statusMessage = error.localizedDescription }
         }
         draftReply = ""
         isStreaming = false
         streamTask = nil
         await refreshSessions()
-        if let fresh = try? await store.load(id: session.id) {
+        // Only reload from disk when the save succeeded; on failure the
+        // reply is kept in `current` in memory (see saveAssistantMessage).
+        if !saveFailed, let fresh = try? await store.load(id: session.id) {
             current = fresh
         }
     }

@@ -19,7 +19,9 @@ public enum SessionStoreError: Error, LocalizedError {
 
 /// Durable session store: one JSON file per session, mirroring the
 /// Stage-0 prototype (src/store.js). Writes go to a temp file and are
-/// moved into place, so a crash mid-write never leaves a torn session.
+/// then atomically replaced into place, so a crash mid-write never
+/// leaves a torn session — and a crash during the swap cannot lose
+/// the previous version either.
 ///
 /// The shape (monotonic event positions, schema version, per-message
 /// state) is chosen so a later move to SQLite with migrations is
@@ -105,8 +107,18 @@ public actor SessionStore {
         let destination = try path(for: updated.id)
         let temp = destination.deletingPathExtension().appendingPathExtension("tmp")
         try data.write(to: temp, options: .atomic)
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: temp, to: destination)
+        // Replace the destination atomically: a remove-then-move leaves a
+        // window where a crash loses the previous version entirely.
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.replaceItemAt(destination, withItemAt: temp)
+            } else {
+                try FileManager.default.moveItem(at: temp, to: destination)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw error
+        }
     }
 
     public func delete(id: String) throws {
