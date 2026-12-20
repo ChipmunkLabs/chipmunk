@@ -1,0 +1,61 @@
+#!/bin/bash
+# Assemble a runnable Chipmunk.app from the SwiftPM executable.
+# SwiftPM produces a bare binary; macOS apps need a bundle with an
+# Info.plist (bundle identifier, executable name) to launch via `open`
+# and appear in the Dock / accessibility tree.
+#
+# Usage: ./Tools/make-app.sh [release]
+#   default: Debug build into .build/out/Chipmunk.app
+#   release: Release build into .build/out/Chipmunk.app
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# SwiftPM configuration names are lowercase; product paths use title case.
+CONFIGURATION="debug"
+PRODUCT_DIR="Debug"
+if [[ "${1:-}" == "release" ]]; then
+    CONFIGURATION="release"
+    PRODUCT_DIR="Release"
+fi
+
+swift build -c "$CONFIGURATION"
+
+BIN=".build/out/Products/$PRODUCT_DIR/Chipmunk"
+APP=".build/out/Chipmunk.app"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+cp "$BIN" "$APP/Contents/MacOS/Chipmunk"
+chmod +x "$APP/Contents/MacOS/Chipmunk"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Chipmunk</string>
+    <key>CFBundleDisplayName</key>
+    <string>Chipmunk</string>
+    <key>CFBundleExecutable</key>
+    <string>Chipmunk</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.kdh462009.chipmunk</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>LSUIElement</key>
+    <false/>
+</dict>
+</plist>
+PLIST
+
+echo "Built $APP ($CONFIGURATION)"
+echo "Launch with: open $APP"
