@@ -6,14 +6,15 @@ import ChipmunkCore
 ///   - Assistant responses: left-aligned plain text, no surrounding box.
 ///   - Model selector lives in the composer; attachment control is a
 ///     disabled placeholder until file uploads land.
-///   - Connection state is always visible in the toolbar.
+///   - Connection state is always visible in the sidebar footer.
 struct ContentView: View {
     @ObservedObject var viewModel: ChatViewModel
     @State private var input = ""
     @State private var selection: String?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
         } detail: {
             detail
@@ -69,28 +70,22 @@ struct ContentView: View {
             .padding(.horizontal, 12)
             .padding(.top, 32)
             .padding(.bottom, 8)
+            // Sessions are listed directly — no section header.
             List(selection: $selection) {
-                Section("Sessions") {
-                    ForEach(viewModel.sessions) { summary in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(summary.title).lineLimit(1)
-                            Text("\(summary.messageCount) msgs · \(summary.model ?? "no model")")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .tag(summary.id)
-                        .contextMenu {
-                            Button("Rename…") { viewModel.requestRename(id: summary.id) }
-                            Button("Delete…", role: .destructive) {
-                                viewModel.requestDelete(id: summary.id)
-                            }
+                ForEach(viewModel.sessions) { summary in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(summary.title).lineLimit(1)
+                        Text("\(summary.messageCount) msgs · \(summary.model ?? "no model")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .tag(summary.id)
+                    .contextMenu {
+                        Button("Rename…") { viewModel.requestRename(id: summary.id) }
+                        Button("Delete…", role: .destructive) {
+                            viewModel.requestDelete(id: summary.id)
                         }
                     }
-                }
-                Section("Projects") {
-                    Text("Projects coming soon")
-                        .foregroundStyle(.secondary)
-                        .disabled(true)
                 }
             }
             // Connection status lives in the sidebar footer: a principal
@@ -118,9 +113,9 @@ struct ContentView: View {
 
     // MARK: - Detail
 
-    @ViewBuilder
     private var detail: some View {
-        if let session = viewModel.current {
+        Group {
+            if let session = viewModel.current {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -157,6 +152,18 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        }
+        // Sidebar show/hide, replacing the one the hidden title bar
+        // took away. Overlaid so it works with or without a session.
+        .overlay(alignment: .topLeading) {
+            Button {
+                columnVisibility = columnVisibility == .all ? .detailOnly : .all
+            } label: {
+                Image(systemName: "sidebar.left")
+            }
+            .help("Show or hide sidebar")
+            .padding(10)
         }
     }
 
