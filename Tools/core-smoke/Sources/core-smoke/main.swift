@@ -123,5 +123,30 @@ do {
     check("store: invalid IDs rejected", threw == 2)
 }
 
+// MARK: - OllamaClient error states (dead port; no server needed)
+
+let deadClient = OllamaClient(baseURL: URL(string: "http://127.0.0.1:1")!)
+
+do {
+    let state = await deadClient.health()
+    check("client: health reports unavailable on dead port", state == .unavailable)
+}
+do {
+    do {
+        _ = try await deadClient.listModels()
+        check("client: listModels throws on dead port", false)
+    } catch {
+        check("client: listModels throws on dead port", true)
+    }
+}
+do {
+    do {
+        _ = try await deadClient.streamChat(model: "fake:latest", messages: []) { _ in }
+        check("client: streamChat throws on dead port", false)
+    } catch {
+        check("client: streamChat throws on dead port", true)
+    }
+}
+
 print(failures == 0 ? "\nALL CHECKS PASSED" : "\n\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)
