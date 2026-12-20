@@ -18,18 +18,9 @@ struct ContentView: View {
         } detail: {
             detail
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(viewModel.connection.isConnected ? .green : .red)
-                        .frame(width: 9, height: 9)
-                    Text(viewModel.connection.label)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
+        // Keep the split view from squeezing the header and composer
+        // into a cramped, unreadable layout in a tiny window.
+        .frame(minWidth: 760, minHeight: 520)
         .alert("Rename session", isPresented: $viewModel.showRenameAlert) {
             TextField("Title", text: $viewModel.renameText)
             Button("Rename") { viewModel.confirmRename() }
@@ -60,31 +51,47 @@ struct ContentView: View {
     // MARK: - Sidebar
 
     private var sidebar: some View {
-        List(selection: $selection) {
-            Section("Sessions") {
-                ForEach(viewModel.sessions) { summary in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(summary.title).lineLimit(1)
-                        Text("\(summary.messageCount) msgs · \(summary.model ?? "no model")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .tag(summary.id)
-                    .contextMenu {
-                        Button("Rename…") { viewModel.requestRename(id: summary.id) }
-                        Button("Delete…", role: .destructive) {
-                            viewModel.requestDelete(id: summary.id)
+        VStack(spacing: 0) {
+            List(selection: $selection) {
+                Section("Sessions") {
+                    ForEach(viewModel.sessions) { summary in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(summary.title).lineLimit(1)
+                            Text("\(summary.messageCount) msgs · \(summary.model ?? "no model")")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .tag(summary.id)
+                        .contextMenu {
+                            Button("Rename…") { viewModel.requestRename(id: summary.id) }
+                            Button("Delete…", role: .destructive) {
+                                viewModel.requestDelete(id: summary.id)
+                            }
                         }
                     }
                 }
+                Section("Projects") {
+                    Text("Projects coming soon")
+                        .foregroundStyle(.secondary)
+                        .disabled(true)
+                }
             }
-            Section("Projects") {
-                Text("Projects coming soon")
+            // Connection status lives in the sidebar footer: a principal
+            // toolbar item competed with the split-view header and got
+            // squeezed out in narrow windows.
+            Divider()
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(viewModel.connection.isConnected ? .green : .red)
+                    .frame(width: 9, height: 9)
+                Text(viewModel.connection.label)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .disabled(true)
+                Spacer()
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
-        .navigationTitle("🐿️ Chipmunk")
         .toolbar {
             ToolbarItem {
                 Button {
