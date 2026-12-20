@@ -21,6 +21,10 @@ struct ContentView: View {
         // Keep the split view from squeezing the header and composer
         // into a cramped, unreadable layout in a tiny window.
         .frame(minWidth: 760, minHeight: 520)
+        // Hidden title bar + no toolbar: no header strip with the
+        // traffic-light area, sidebar toggle, or app title. The
+        // new-session control lives in the sidebar content instead.
+        .toolbar(.hidden, for: .windowToolbar)
         .alert("Rename session", isPresented: $viewModel.showRenameAlert) {
             TextField("Title", text: $viewModel.renameText)
             Button("Rename") { viewModel.confirmRename() }
@@ -52,6 +56,19 @@ struct ContentView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            // New session lives in the content now that the window
+            // toolbar is hidden. Top padding clears the floating
+            // traffic lights.
+            Button {
+                Task { await viewModel.newSession() }
+            } label: {
+                Label("New session", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, 12)
+            .padding(.top, 32)
+            .padding(.bottom, 8)
             List(selection: $selection) {
                 Section("Sessions") {
                     ForEach(viewModel.sessions) { summary in
@@ -91,16 +108,6 @@ struct ContentView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-        }
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await viewModel.newSession() }
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                }
-                .help("New session")
-            }
         }
         .onChange(of: selection) { newValue in
             if let id = newValue {
