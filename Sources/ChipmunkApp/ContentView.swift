@@ -16,6 +16,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
+                .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } detail: {
             detail
         }
@@ -58,9 +59,13 @@ struct ContentView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             // Sidebar toggle sits next to the floating traffic lights.
-            sidebarToggleButton(help: "Hide sidebar")
-                .padding(.leading, 72)
-                .padding(.top, 6)
+            HStack {
+                sidebarToggleButton(help: "Hide sidebar")
+                Spacer()
+            }
+            .padding(.leading, 72)
+            .frame(height: 28, alignment: .top)
+            .offset(y: -28)
             // New session lives in the content now that the window
             // toolbar is hidden.
             Button {
@@ -71,7 +76,7 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .padding(.horizontal, 12)
-            .padding(.top, 12)
+            .padding(.top, 8)
             .padding(.bottom, 8)
             // Sessions are listed directly — no section header.
             List(selection: $selection) {
@@ -163,7 +168,7 @@ struct ContentView: View {
             if columnVisibility == .detailOnly {
                 sidebarToggleButton(help: "Show sidebar")
                     .padding(.leading, 72)
-                    .padding(.top, 6)
+                    .offset(y: -28)
             }
         }
     }
@@ -173,7 +178,12 @@ struct ContentView: View {
             columnVisibility = columnVisibility == .all ? .detailOnly : .all
         } label: {
             Image(systemName: "sidebar.left")
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(help)
         .help(help)
     }
 
