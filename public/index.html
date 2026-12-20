@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chipmunk — local workspace</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="dot" id="hostDot"></span>
+      <h1>Chipmunk</h1>
+      <span class="tag">local-first · Stage 0</span>
+    </div>
+    <div class="controls">
+      <label for="model">Model</label>
+      <select id="model"></select>
+      <span class="state" id="ollamaState">checking…</span>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <span>Sessions</span>
+        <button id="newSession" title="New session">＋</button>
+      </div>
+      <ul id="sessionList"></ul>
+    </aside>
+
+    <section class="chat">
+      <div id="messages" class="messages">
+        <p class="empty" id="emptyHint">Pick a model and send a message. The reply streams from your local machine.</p>
+      </div>
+
+      <form id="composer" class="composer">
+        <textarea id="input" rows="1" placeholder="Ask something… (Enter to send, Shift+Enter for newline)"></textarea>
+        <button type="submit" id="send">Send</button>
+        <button type="button" id="stop" class="stop" hidden>Stop</button>
+      </form>
+      <div class="statusline" id="status"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
