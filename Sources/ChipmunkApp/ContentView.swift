@@ -57,9 +57,12 @@ struct ContentView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
+            // Sidebar toggle sits next to the floating traffic lights.
+            sidebarToggleButton(help: "Hide sidebar")
+                .padding(.leading, 72)
+                .padding(.top, 6)
             // New session lives in the content now that the window
-            // toolbar is hidden. Top padding clears the floating
-            // traffic lights.
+            // toolbar is hidden.
             Button {
                 Task { await viewModel.newSession() }
             } label: {
@@ -68,7 +71,7 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
             .padding(.horizontal, 12)
-            .padding(.top, 32)
+            .padding(.top, 12)
             .padding(.bottom, 8)
             // Sessions are listed directly — no section header.
             List(selection: $selection) {
@@ -154,17 +157,24 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         }
-        // Sidebar show/hide, replacing the one the hidden title bar
-        // took away. Overlaid so it works with or without a session.
+        // When folded, the toggle moves here — next to the traffic
+        // lights, which now float over the detail pane.
         .overlay(alignment: .topLeading) {
-            Button {
-                columnVisibility = columnVisibility == .all ? .detailOnly : .all
-            } label: {
-                Image(systemName: "sidebar.left")
+            if columnVisibility == .detailOnly {
+                sidebarToggleButton(help: "Show sidebar")
+                    .padding(.leading, 72)
+                    .padding(.top, 6)
             }
-            .help("Show or hide sidebar")
-            .padding(10)
         }
+    }
+
+    private func sidebarToggleButton(help: String) -> some View {
+        Button {
+            columnVisibility = columnVisibility == .all ? .detailOnly : .all
+        } label: {
+            Image(systemName: "sidebar.left")
+        }
+        .help(help)
     }
 
     // MARK: - Composer
