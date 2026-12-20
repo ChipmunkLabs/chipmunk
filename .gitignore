@@ -6,3 +6,6 @@
 
 # OS junk.
 .DS_Store
+
+# Swift Package Manager build artifacts.
+.build/
