@@ -4,12 +4,15 @@ public enum SessionStoreError: Error, LocalizedError {
     case invalidID
     case notFound(String)
     case corrupt(String)
+    case unsupportedSchema(String, Int)
 
     public var errorDescription: String? {
         switch self {
         case .invalidID: return "invalid session id"
         case .notFound(let id): return "session not found: \(id)"
         case .corrupt(let id): return "session file is unreadable: \(id)"
+        case .unsupportedSchema(let id, let version):
+            return "session \(id) uses schema version \(version), newer than supported"
         }
     }
 }
@@ -22,6 +25,11 @@ public enum SessionStoreError: Error, LocalizedError {
 /// state) is chosen so a later move to SQLite with migrations is
 /// mechanical, not a rewrite.
 public actor SessionStore {
+    /// Newest session schema this build can read. Files from a newer
+    /// schema are refused (and never rewritten) rather than silently
+    /// misread.
+    public static let supportedSchemaVersion = 1
+
     private let directory: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -71,7 +79,13 @@ public actor SessionStore {
             throw SessionStoreError.notFound(id)
         }
         do {
-            return try decoder.decode(Session.self, from: data)
+            let session = try decoder.decode(Session.self, from: data)
+            guard session.schemaVersion <= Self.supportedSchemaVersion else {
+                throw SessionStoreError.unsupportedSchema(id, session.schemaVersion)
+            }
+            return session
+        } catch let error as SessionStoreError {
+            throw error
         } catch {
             throw SessionStoreError.corrupt(id)
         }

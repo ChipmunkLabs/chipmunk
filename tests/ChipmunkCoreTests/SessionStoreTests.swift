@@ -64,6 +64,33 @@ struct SessionStoreTests {
         #expect(try await store.listSessions().isEmpty)
     }
 
+    @Test func newerSchemaRefusedUnchanged() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        let session = try await store.create(title: "Future")
+        var future = session
+        future.schemaVersion = SessionStore.supportedSchemaVersion + 1
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let url = dir.appendingPathComponent("\(session.id).json")
+        try enc.encode(future).write(to: url)
+        let before = try Data(contentsOf: url)
+
+        do {
+            _ = try await store.load(id: session.id)
+            Issue.record("expected load of newer schema to throw")
+        } catch let error as SessionStoreError {
+            guard case .unsupportedSchema(_, let version) = error else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+            #expect(version == future.schemaVersion)
+        }
+        // Refusing must not rewrite or delete the file.
+        #expect(try Data(contentsOf: url) == before)
+        #expect(try await store.listSessions().isEmpty)
+    }
+
     @Test func invalidIDRejected() async throws {
         let (store, dir) = makeStore()
         defer { cleanup(dir) }

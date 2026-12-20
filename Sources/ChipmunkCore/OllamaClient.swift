@@ -22,6 +22,12 @@ public enum OllamaError: Error, LocalizedError, Sendable {
 /// Client for the local Ollama server (loopback only, no cloud fallback).
 /// Swift counterpart of src/ollama.js.
 public actor OllamaClient {
+    /// Bounds on a streamed response: one NDJSON line, and the whole
+    /// response. Chat lines are normally a few KB; these are safety
+    /// limits, not expected operating ranges.
+    static let maxLineBytes = 1 << 20 // 1 MiB
+    static let maxResponseBytes = 32 << 20 // 32 MiB
+
     private let baseURL: URL
     private let session: URLSession
 
@@ -91,6 +97,10 @@ public actor OllamaClient {
     ) async throws -> OllamaStreamResult {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/chat"))
         request.httpMethod = "POST"
+        // A hung server must not hang the UI forever; the Stop button
+        // still cancels promptly. Generous enough for slow local
+        // generations, which keep the stream (and this bound) moving.
+        request.timeoutInterval = 300
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let payload: [[String: String]] = messages.map {
             ["role": $0.role.rawValue, "content": $0.content]
@@ -119,11 +129,19 @@ public actor OllamaClient {
         }
 
         // Decode at line boundaries only, so multi-byte UTF-8 characters
-        // split across chunks are never corrupted.
+        // split across chunks are never corrupted. Bound the sizes so a
+        // runaway or hostile stream cannot grow memory without limit;
+        // exceeding a bound is a transport failure (saved as failed,
+        // never complete).
         var parser = OllamaStreamParser()
         var lineData = Data()
+        var totalBytes = 0
         do {
             for try await byte in bytes {
+                totalBytes += 1
+                if totalBytes > Self.maxResponseBytes || lineData.count > Self.maxLineBytes {
+                    throw OllamaError.transport("stream exceeded size limit")
+                }
                 if byte == UInt8(ascii: "\n") {
                     let line = String(decoding: lineData, as: UTF8.self)
                     lineData.removeAll(keepingCapacity: true)
@@ -138,6 +156,8 @@ public actor OllamaClient {
             throw CancellationError()
         } catch let urlError as URLError where urlError.code == .cancelled {
             throw CancellationError()
+        } catch let ollamaError as OllamaError {
+            throw ollamaError
         } catch {
             throw OllamaError.transport(error.localizedDescription)
         }
