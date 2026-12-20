@@ -115,7 +115,7 @@ const server = http.createServer(async (req, res) => {
     // models
     if (method === 'GET' && url === '/api/models') {
       try {
-        const models = await listOllamaModels();
+        const models = await listOllamaModels({ base: OLLAMA });
         return sendJson(res, 200, { models });
       } catch (e) {
         return sendJson(res, 502, { ok: false, error: 'model server unavailable', detail: e.message });
@@ -236,6 +236,7 @@ async function handleSend(req, res, sessionId) {
       model,
       messages: history,
       signal: ac.signal,
+      base: OLLAMA,
       onDelta: (token) => {
         fullText += token;
         emit('delta', { token });
