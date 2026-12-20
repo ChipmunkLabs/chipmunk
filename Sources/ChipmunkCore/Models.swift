@@ -101,6 +101,11 @@ public enum ConnectionState: Equatable, Sendable {
     case connected(version: String)
     case unavailable
 
+    public var isConnected: Bool {
+        if case .connected = self { return true }
+        return false
+    }
+
     public var label: String {
         switch self {
         case .checking: return "checking…"

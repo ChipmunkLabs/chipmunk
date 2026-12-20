@@ -22,7 +22,7 @@ struct ContentView: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(viewModel.connection == .connected ? .green : .red)
+                        .fill(viewModel.connection.isConnected ? .green : .red)
                         .frame(width: 9, height: 9)
                     Text(viewModel.connection.label)
                         .font(.caption)
@@ -104,6 +104,7 @@ struct ContentView: View {
 
     // MARK: - Detail
 
+    @ViewBuilder
     private var detail: some View {
         if let session = viewModel.current {
             VStack(spacing: 0) {

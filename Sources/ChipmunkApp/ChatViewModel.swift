@@ -100,13 +100,12 @@ final class ChatViewModel: ObservableObject {
         guard let id = pendingRenameID else { return }
         Task {
             do {
-                if let session = try await store.load(id: id) {
-                    _ = try await store.rename(session, title: renameText)
-                    if current?.id == id {
-                        current = try await store.load(id: id)
-                    }
-                    await refreshSessions()
+                let session = try await store.load(id: id)
+                _ = try await store.rename(session, title: renameText)
+                if current?.id == id {
+                    current = try await store.load(id: id)
                 }
+                await refreshSessions()
             } catch {
                 statusMessage = "Rename failed: \(error.localizedDescription)"
             }
