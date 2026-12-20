@@ -24,6 +24,7 @@ import {
   appendAssistantMessage,
   renameSession,
 } from './store.js';
+import { listOllamaModels, streamChat } from './ollama.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -81,71 +82,6 @@ async function serveStatic(req, res) {
   } catch {
     sendText(res, 404, 'not found');
   }
-}
-
-// ---------- Ollama ----------
-
-async function listOllamaModels() {
-  const r = await fetch(`${OLLAMA}/api/tags`);
-  if (!r.ok) throw new Error(`ollama /api/tags -> ${r.status}`);
-  const j = await r.json();
-  return (j.models || []).map((m) => ({
-    name: m.name,
-    size: m.size,
-    runner: m.details?.runner,
-    capabilities: m.capabilities || [],
-  }));
-}
-
-// Stream a chat completion from Ollama. Calls onDelta(token) as text arrives.
-// Returns { fullText, done }. Throws on transport/model errors.
-async function streamChat({ model, messages, signal, onDelta }) {
-  const r = await fetch(`${OLLAMA}/api/chat`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model, messages, stream: true }),
-    signal,
-  });
-  if (!r.ok) {
-    const detail = await r.text().catch(() => '');
-    throw Object.assign(new Error(`ollama /api/chat -> ${r.status} ${detail}`.trim()), {
-      status: 502,
-    });
-  }
-
-  const reader = r.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let fullText = '';
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    // Ollama streams one JSON object per line.
-    let nl;
-    while ((nl = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!line) continue;
-      let obj;
-      try {
-        obj = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const token = obj.message?.content || '';
-      if (token) {
-        fullText += token;
-        onDelta?.(token);
-      }
-      if (obj.done) {
-        // final object may also carry stats; content already handled above
-      }
-    }
-  }
-  return { fullText };
 }
 
 // ---------- request routing ----------
@@ -296,7 +232,7 @@ async function handleSend(req, res, sessionId) {
   const history = session.messages.map((m) => ({ role: m.role, content: m.content }));
 
   try {
-    const { fullText: text } = await streamChat({
+    const result = await streamChat({
       model,
       messages: history,
       signal: ac.signal,
@@ -305,13 +241,26 @@ async function handleSend(req, res, sessionId) {
         emit('delta', { token });
       },
     });
-    fullText = text;
-    await appendAssistantMessage(session, { content: fullText, state: 'complete' });
-    emit('done', { state: 'complete', position: session.messages.at(-1).position });
-    res.end();
+    fullText = result.fullText;
+    if (result.malformed > 0) {
+      // The stream ended, but some lines were unreadable: partial data
+      // cannot be trusted as complete.
+      state = 'failed';
+      await appendAssistantMessage(session, { content: fullText, state }).catch(() => {});
+      if (!res.writableEnded) {
+        emit('error', { state, error: `stream contained ${result.malformed} malformed line(s)` });
+        res.end();
+      }
+    } else {
+      await appendAssistantMessage(session, { content: fullText, state: 'complete' });
+      emit('done', { state: 'complete', position: session.messages.at(-1).position });
+      res.end();
+    }
   } catch (e) {
     const aborted = ac.signal.aborted || e.name === 'AbortError';
-    state = aborted ? 'interrupted' : 'failed';
+    // A stream cut off before its completion record is an interruption;
+    // transport/model errors are failures. Either way, partial text is kept.
+    state = aborted || e.incomplete ? 'interrupted' : 'failed';
     await appendAssistantMessage(session, { content: fullText, state }).catch(() => {});
     if (!res.writableEnded) {
       emit('error', { state, error: e.message || 'stream failed' });

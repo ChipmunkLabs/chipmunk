@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Local-first AI workspace. This is the disposable Stage-0 scaffold: a loopback host that owns one persisted session and streams a local Ollama model.",
   "scripts": {
-    "start": "node src/host.js"
+    "start": "node src/host.js",
+    "test": "node --test tests/"
   },
   "engines": {
     "node": ">=20"
