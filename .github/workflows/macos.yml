@@ -1,0 +1,46 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pin the toolchain this workflow was reviewed against instead of
+      # relying on the runner image's default Xcode (which can move).
+      # Xcode 16.4 (build 16F6) is installed at /Applications/Xcode_16.4.app
+      # on the macos-15 image.
+      - name: Pin Xcode 16.4
+        run: |
+          if [[ ! -d "/Applications/Xcode_16.4.app" ]]; then
+            echo "::error::Xcode 16.4 not found at /Applications/Xcode_16.4.app"
+            exit 1
+          fi
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          selected="$(xcode-select -p)"
+          if [[ "$selected" != "/Applications/Xcode_16.4.app/Contents/Developer" ]]; then
+            echo "::error::Expected Xcode 16.4, but xcode-select reports: $selected"
+            exit 1
+          fi
+          echo "Selected Xcode:"
+          xcodebuild -version
+          echo "Swift version:"
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Test
+        run: swift test
+
+      - name: Package app bundle
+        run: ./Tools/make-app.sh
