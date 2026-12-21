@@ -1,8 +1,8 @@
 import Foundation
 import ChipmunkCore
 
-// Live checks for ChipmunkCore against a real Ollama server.
-// Server-dependent checks SKIP (not fail) when Ollama is unreachable.
+// Live checks for ChipmunkCore against a real oMLX server.
+// Server-dependent checks SKIP (not fail) when oMLX is unreachable.
 
 var failures = 0
 var skips = 0
@@ -14,21 +14,21 @@ func fail(_ name: String, _ detail: String = "") {
 }
 func skip(_ name: String) {
     skips += 1
-    print("SKIP  \(name) (ollama unavailable)")
+    print("SKIP  \(name) (omlx unavailable)")
 }
 
-let host = ProcessInfo.processInfo.environment["CHIPMUNK_OLLAMA_HOST"]
-    ?? "http://127.0.0.1:11434"
-let client = OllamaClient(baseURL: URL(string: host)!)
+let host = ProcessInfo.processInfo.environment["CHIPMUNK_OMLX_HOST"]
+    ?? "http://127.0.0.1:8000"
+let client = OMLXClient(baseURL: URL(string: host)!)
 
 let health = await client.health()
-guard case .connected(let version) = health else {
-    print("Ollama not reachable at \(host); live checks skipped.")
+guard case .connected(let defaultModel) = health else {
+    print("oMLX not reachable at \(host); live checks skipped.")
     exit(0)
 }
-pass("health: connected (ollama \(version))")
+pass("health: connected (omlx \(defaultModel))")
 
-let models: [OllamaModel]
+let models: [ModelInfo]
 do {
     models = try await client.listModels()
     if models.isEmpty {
@@ -42,46 +42,60 @@ do {
     exit(1)
 }
 
-// Prefer a small model for speed if present, else the first available.
-let model = models.first { $0.name.hasPrefix("Haiku") }?.name
-    ?? models.first { $0.name.hasPrefix("gemma") }?.name
-    ?? models.first?.name
-
-if let model {
+// Try models in preference order (the server default, then Haiku, then
+// the rest) until one actually streams: a configured model may be
+// unloadable on this machine (corrupt files), which is a server-side
+// error, not a client failure.
+var candidates: [ModelInfo] = []
+for preferred in [models.first { $0.name == defaultModel },
+                  models.first { $0.name.hasPrefix("Haiku") }] {
+    if let preferred, !candidates.contains(where: { $0.name == preferred.name }) {
+        candidates.append(preferred)
+    }
+}
+for m in models where !candidates.contains(where: { $0.name == m.name }) {
+    candidates.append(m)
+}
+var streamedOK = false
+for candidate in candidates {
     var streamed = ""
     do {
         let result = try await client.streamChat(
-            model: model,
-            messages: [ChatMessage(position: 1, role: .user, content: "Reply with exactly: swift alive", state: .complete)]
+            model: candidate.name,
+            messages: [ChatMessage(position: 1, role: .user, content: "Reply with exactly: omlx alive", state: .complete)]
         ) { token in
             streamed += token
         }
         if result.completed && result.malformed == 0 && !streamed.isEmpty {
-            pass("stream: completed with \(streamed.count) chars from \(model)")
-        } else {
-            fail("stream: unexpected result", "completed=\(result.completed) malformed=\(result.malformed) text=\(streamed)")
+            pass("stream: completed with \(streamed.count) chars from \(candidate.name)")
+            streamedOK = true
+            break
         }
+        print("NOTE  stream from \(candidate.name): unexpected result (completed=\(result.completed) malformed=\(result.malformed))")
     } catch {
-        fail("stream: threw", "\(error)")
+        print("NOTE  stream from \(candidate.name) threw: \(String(describing: error).prefix(160))")
     }
+}
+if !streamedOK {
+    fail("stream: no model streamed successfully")
+}
 
-    // Unknown model must surface as an HTTP error, not a silent empty reply.
-    do {
+// Unknown model must surface as an HTTP error, not a silent empty reply.
+do {
         _ = try await client.streamChat(
-            model: "chipmunk-nonexistent-model:latest",
+            model: "chipmunk-nonexistent-model",
             messages: [ChatMessage(position: 1, role: .user, content: "hi", state: .complete)]
         ) { _ in }
         fail("unknown model: expected an error")
-    } catch let ollamaError as OllamaError {
-        if case .httpStatus = ollamaError {
+    } catch let serverError as ModelServerError {
+        if case .httpStatus = serverError {
             pass("unknown model: HTTP error surfaced")
         } else {
-            fail("unknown model: unexpected error type", "\(ollamaError)")
+            fail("unknown model: unexpected error type", "\(serverError)")
         }
     } catch {
         fail("unknown model: unexpected error type", "\(error)")
     }
-}
 
 print(failures == 0 ? "\nALL LIVE CHECKS PASSED (\(skips) skipped)" : "\n\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

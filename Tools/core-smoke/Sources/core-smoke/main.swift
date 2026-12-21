@@ -15,39 +15,40 @@ func check(_ name: String, _ condition: Bool, detail: String = "") {
     }
 }
 
-func tokenLine(_ content: String) -> String {
-    "{\"message\":{\"role\":\"assistant\",\"content\":\"\(content)\"}}\n"
+func contentChunk(_ content: String) -> String {
+    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\(content)\"},\"finish_reason\":null}]}\n\n"
 }
-func doneLine(_ reason: String = "stop") -> String {
-    "{\"done\":true,\"done_reason\":\"\(reason)\"}\n"
+func finishChunk(_ reason: String = "stop") -> String {
+    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"\(reason)\"}]}\n\n"
 }
+let doneSentinel = "data: [DONE]\n\n"
 
 // MARK: - Stream parser
 
 do {
-    let r = OllamaStreamParser.parse(body: Data((tokenLine("Hello") + tokenLine(" world") + doneLine()).utf8))
+    let r = OMLXStreamParser.parse(body: Data((contentChunk("Hello") + contentChunk(" world") + finishChunk() + doneSentinel).utf8))
     check("parser: valid completion", r.fullText == "Hello world" && r.completed && r.doneReason == "stop" && r.malformed == 0)
 }
 do {
-    let r = OllamaStreamParser.parse(body: Data((tokenLine("Hello") + tokenLine(" world")).utf8))
-    check("parser: truncated without done is not complete", r.fullText == "Hello world" && !r.completed && r.malformed == 0)
+    let r = OMLXStreamParser.parse(body: Data((contentChunk("Hello") + contentChunk(" world") + doneSentinel).utf8))
+    check("parser: [DONE] without finish chunk is not complete", r.fullText == "Hello world" && !r.completed && r.malformed == 0)
 }
 do {
-    let r = OllamaStreamParser.parse(body: Data((tokenLine("Hello") + "{\"message\":{\"content\":\" wor").utf8))
+    let r = OMLXStreamParser.parse(body: Data((contentChunk("Hello") + "data: {\"choices\":[{\"delta\":{\"content\":\" wor").utf8))
     check("parser: truncated mid-line counts as malformed", r.fullText == "Hello" && !r.completed && r.malformed == 1)
 }
 do {
-    let r = OllamaStreamParser.parse(body: Data((tokenLine("Hi") + "not json{\n" + doneLine()).utf8))
+    let r = OMLXStreamParser.parse(body: Data((contentChunk("Hi") + "data: not json{\n" + finishChunk() + doneSentinel).utf8))
     check("parser: malformed line counted, good tokens kept", r.fullText == "Hi" && r.completed && r.malformed == 1)
 }
 do {
-    var p = OllamaStreamParser()
-    let t1 = p.feed(tokenLine("Hello").trimmingCharacters(in: .newlines))
-    let t2 = p.feed(doneLine().trimmingCharacters(in: .newlines))
+    var p = OMLXStreamParser()
+    let t1 = p.feed(contentChunk("Hello").trimmingCharacters(in: .newlines))
+    let t2 = p.feed(finishChunk().trimmingCharacters(in: .newlines))
     check("parser: incremental feed", t1 == "Hello" && t2 == nil && p.completed && p.result().fullText == "Hello")
 }
 do {
-    let r = OllamaStreamParser.parse(body: Data([tokenLine("🐿️ hi"), doneLine()].joined().utf8))
+    let r = OMLXStreamParser.parse(body: Data([contentChunk("🐿️ hi"), finishChunk(), doneSentinel].joined().utf8))
     check("parser: UTF-8 token preserved", r.fullText == "🐿️ hi" && r.completed)
 }
 
@@ -63,11 +64,11 @@ func freshStore() -> (SessionStore, URL) {
 do {
     let (store, dir) = freshStore()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let session = try await store.create(title: "Alpha", model: "Haiku:latest")
+    let session = try await store.create(title: "Alpha", model: "Haiku 9.9")
     let summaries = try await store.listSessions()
     let loaded = try await store.load(id: session.id)
     check("store: create/list/load", summaries.count == 1 && summaries.first?.title == "Alpha"
-          && loaded.model == "Haiku:latest" && loaded.messages.isEmpty)
+          && loaded.model == "Haiku 9.9" && loaded.messages.isEmpty)
 } catch {
     check("store: create/list/load", false, detail: "\(error)")
 }
@@ -123,9 +124,9 @@ do {
     check("store: invalid IDs rejected", threw == 2)
 }
 
-// MARK: - OllamaClient error states (dead port; no server needed)
+// MARK: - OMLXClient error states (dead port; no server needed)
 
-let deadClient = OllamaClient(baseURL: URL(string: "http://127.0.0.1:1")!)
+let deadClient = OMLXClient(baseURL: URL(string: "http://127.0.0.1:1")!)
 
 do {
     let state = await deadClient.health()
@@ -141,7 +142,7 @@ do {
 }
 do {
     do {
-        _ = try await deadClient.streamChat(model: "fake:latest", messages: []) { _ in }
+        _ = try await deadClient.streamChat(model: "fake-model", messages: []) { _ in }
         check("client: streamChat throws on dead port", false)
     } catch {
         check("client: streamChat throws on dead port", true)

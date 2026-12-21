@@ -2,15 +2,15 @@ import Foundation
 import SwiftUI
 import ChipmunkCore
 
-/// Owns UI state for the chat screen and drives the store + Ollama client.
+/// Owns UI state for the chat screen and drives the store + oMLX client.
 /// Stream completion rules match the Stage-0 prototype: a reply is saved as
-/// `complete` only after an explicit Ollama `done` record with no malformed
+/// `complete` only after an explicit finish record with no malformed
 /// lines; truncated streams save as `interrupted`, errors as `failed`.
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published var sessions: [SessionSummary] = []
     @Published var current: Session?
-    @Published var models: [OllamaModel] = []
+    @Published var models: [ModelInfo] = []
     @Published var selectedModel: String = ""
     @Published var connection: ConnectionState = .checking
     @Published var isStreaming = false
@@ -22,7 +22,7 @@ final class ChatViewModel: ObservableObject {
     @Published var showDeleteConfirm = false
 
     private let store: SessionStore
-    private let client: OllamaClient
+    private let client: OMLXClient
     private var streamTask: Task<Void, Never>?
     private var pendingRenameID: String?
     private var pendingDeleteID: String?
@@ -33,7 +33,7 @@ final class ChatViewModel: ObservableObject {
 
     init(
         store: SessionStore = SessionStore(directory: SessionStore.defaultDirectory),
-        client: OllamaClient = OllamaClient()
+        client: OMLXClient = OMLXClient()
     ) {
         self.store = store
         self.client = client
@@ -296,8 +296,8 @@ final class ChatViewModel: ObservableObject {
                 to: session, content: draftReply, state: .interrupted
             ))
             if !saveFailed { statusMessage = "stopped" }
-        } catch let ollamaError as OllamaError {
-            if case .incomplete = ollamaError {
+        } catch let serverError as ModelServerError {
+            if case .incomplete = serverError {
                 saveFailed = !(await saveAssistantMessage(
                     to: session, content: draftReply, state: .interrupted
                 ))
@@ -308,7 +308,7 @@ final class ChatViewModel: ObservableObject {
                 saveFailed = !(await saveAssistantMessage(
                     to: session, content: draftReply, state: .failed
                 ))
-                if !saveFailed { statusMessage = ollamaError.localizedDescription }
+                if !saveFailed { statusMessage = serverError.localizedDescription }
             }
         } catch {
             saveFailed = !(await saveAssistantMessage(

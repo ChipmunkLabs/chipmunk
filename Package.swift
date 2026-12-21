@@ -4,7 +4,7 @@ import PackageDescription
 // Chipmunk macOS app (Stage-0 Swift prototype).
 //
 // Organization for the future shared core (C++ or Rust, choice still open):
-//   - ChipmunkCore: platform-independent logic (models, Ollama client,
+//   - ChipmunkCore: platform-independent logic (models, oMLX client,
 //     session store). A shared core can sit beside or replace this target
 //     without touching the UI.
 //   - ChipmunkApp: SwiftUI interface only.

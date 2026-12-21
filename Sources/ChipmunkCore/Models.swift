@@ -81,24 +81,23 @@ public struct SessionSummary: Identifiable, Sendable {
     public var updatedAt: Date
 }
 
-public struct OllamaModel: Identifiable, Hashable, Sendable {
+/// A model served by the local oMLX server (OpenAI-style `/v1/models`).
+public struct ModelInfo: Identifiable, Hashable, Sendable {
     public var id: String { name }
     public var name: String
-    public var size: UInt64?
-    public var runner: String?
-    public var capabilities: [String]
+    public var modelType: String?
+    public var maxModelLen: Int?
 
-    public init(name: String, size: UInt64? = nil, runner: String? = nil, capabilities: [String] = []) {
+    public init(name: String, modelType: String? = nil, maxModelLen: Int? = nil) {
         self.name = name
-        self.size = size
-        self.runner = runner
-        self.capabilities = capabilities
+        self.modelType = modelType
+        self.maxModelLen = maxModelLen
     }
 }
 
 public enum ConnectionState: Equatable, Sendable {
     case checking
-    case connected(version: String)
+    case connected(model: String)
     case unavailable
 
     public var isConnected: Bool {
@@ -109,7 +108,7 @@ public enum ConnectionState: Equatable, Sendable {
     public var label: String {
         switch self {
         case .checking: return "checking…"
-        case .connected(let version): return "ollama \(version) · reachable"
+        case .connected(let model): return "omlx · \(model) reachable"
         case .unavailable: return "model server unreachable"
         }
     }

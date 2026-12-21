@@ -111,7 +111,7 @@ public actor SessionStore {
         // window where a crash loses the previous version entirely.
         do {
             if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.replaceItemAt(destination, withItemAt: temp)
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp)
             } else {
                 try FileManager.default.moveItem(at: temp, to: destination)
             }
