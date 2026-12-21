@@ -1,0 +1,11 @@
+# Runtime session data for the Stage-0 host (never commit transcripts).
+/data/
+
+# Dependencies, if the prototype later gains them.
+/node_modules/
+
+# OS junk.
+.DS_Store
+
+# Swift Package Manager build artifacts.
+.build/
