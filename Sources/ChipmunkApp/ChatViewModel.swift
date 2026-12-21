@@ -26,6 +26,10 @@ final class ChatViewModel: ObservableObject {
     private var streamTask: Task<Void, Never>?
     private var pendingRenameID: String?
     private var pendingDeleteID: String?
+    /// An assistant reply whose save failed. It stays visible in the
+    /// transcript in memory and is retried on the next send to the
+    /// same session, instead of being silently dropped.
+    private var pendingUnsavedReply: (sessionID: String, content: String, state: MessageState)?
 
     init(
         store: SessionStore = SessionStore(directory: SessionStore.defaultDirectory),
@@ -65,6 +69,12 @@ final class ChatViewModel: ObservableObject {
     // MARK: - Sessions
 
     func newSession() async {
+        // Creating a session mid-stream would move `current` away from
+        // the session the stream is writing to.
+        guard !isStreaming else {
+            statusMessage = "Wait for the reply to finish, or stop it first."
+            return
+        }
         do {
             let session = try await store.create(
                 title: "New session",
@@ -81,6 +91,16 @@ final class ChatViewModel: ObservableObject {
         guard !isStreaming else { return }
         do {
             current = try await store.load(id: id)
+            // Restore a reply whose save failed: it only exists in memory
+            // until the next send to this session retries persisting it.
+            if let pending = pendingUnsavedReply, pending.sessionID == id, var restored = current {
+                restored.messages.append(ChatMessage(
+                    position: restored.nextEvent, role: .assistant,
+                    content: pending.content, state: pending.state
+                ))
+                restored.nextEvent += 1
+                current = restored
+            }
             if let model = current?.model, !model.isEmpty {
                 selectedModel = model
             }
@@ -168,6 +188,25 @@ final class ChatViewModel: ObservableObject {
                 // Reload so a session deleted since the snapshot is not
                 // resurrected by the append.
                 session = try await store.load(id: current.id)
+                // A previous reply may only exist in memory if its save
+                // failed. Retry persisting it before sending anything new.
+                if let pending = pendingUnsavedReply, pending.sessionID == session.id {
+                    var retry = session
+                    retry.messages.append(ChatMessage(
+                        position: retry.nextEvent, role: .assistant,
+                        content: pending.content, state: pending.state
+                    ))
+                    retry.nextEvent += 1
+                    do {
+                        try await store.save(retry)
+                        pendingUnsavedReply = nil
+                        session = retry
+                    } catch {
+                        isStreaming = false
+                        statusMessage = "Previous reply could not be saved: \(error.localizedDescription)"
+                        return
+                    }
+                }
             } else {
                 session = try await store.create(
                     title: "New session",
@@ -206,8 +245,12 @@ final class ChatViewModel: ObservableObject {
             _ = try await store.appendAssistantMessage(
                 to: session, content: content, state: state
             )
+            if pendingUnsavedReply?.sessionID == session.id {
+                pendingUnsavedReply = nil
+            }
             return true
         } catch {
+            pendingUnsavedReply = (session.id, content, state)
             statusMessage = "Reply could not be saved: \(error.localizedDescription)"
             if current?.id == session.id {
                 var updated = current!
@@ -242,10 +285,11 @@ final class ChatViewModel: ObservableObject {
                 if !saveFailed {
                     statusMessage = "stream contained \(result.malformed) malformed line(s)"
                 }
-            } else if await saveAssistantMessage(
-                to: session, content: finalText, state: .complete
-            ) {
-                statusMessage = "done"
+            } else {
+                saveFailed = !(await saveAssistantMessage(
+                    to: session, content: finalText, state: .complete
+                ))
+                if !saveFailed { statusMessage = "done" }
             }
         } catch is CancellationError {
             saveFailed = !(await saveAssistantMessage(
