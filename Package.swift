@@ -20,9 +20,27 @@ let package = Package(
         .library(name: "ChipmunkCore", targets: ["ChipmunkCore"]),
         .executable(name: "Chipmunk", targets: ["ChipmunkApp"]),
     ],
+    dependencies: [
+        // Offline LaTeX typesetting for completed assistant replies.
+        // Pinned to the release that was probed against the saved
+        // Green's theorem equations and the reference fixture.
+        .package(url: "https://github.com/mgriebling/SwiftMath.git", exact: "1.8.1"),
+    ],
     targets: [
         .target(name: "ChipmunkCore"),
-        .executableTarget(name: "ChipmunkApp", dependencies: ["ChipmunkCore"]),
-        .testTarget(name: "ChipmunkCoreTests", dependencies: ["ChipmunkCore"]),
+        .executableTarget(
+            name: "ChipmunkApp",
+            dependencies: [
+                "ChipmunkCore",
+                .product(name: "SwiftMath", package: "SwiftMath"),
+            ]
+        ),
+        .testTarget(
+            name: "ChipmunkCoreTests",
+            dependencies: [
+                "ChipmunkCore",
+                .product(name: "SwiftMath", package: "SwiftMath"),
+            ]
+        ),
     ]
 )
