@@ -1,0 +1,335 @@
+import Foundation
+
+/// One run of inline text: a stretch of characters sharing the same
+/// emphasis styling. `code` runs are literal — no further inline
+/// parsing happens inside them. A run with `math` set is a `$...$`
+/// span: `text` and `math` both hold the inner TeX source, and the
+/// renderer typesets it (falling back to the `$...$` source text when
+/// the TeX is malformed or unsupported).
+public struct MarkdownRun: Equatable, Sendable {
+    public var text: String
+    public var bold: Bool
+    public var italic: Bool
+    public var code: Bool
+    public var math: String?
+
+    public init(text: String, bold: Bool = false, italic: Bool = false, code: Bool = false, math: String? = nil) {
+        self.text = text
+        self.bold = bold
+        self.italic = italic
+        self.code = code
+        self.math = math
+    }
+}
+
+/// A block-level Markdown element. All blocks except `codeBlock` and
+/// `displayMath` carry inline-parsed runs; code blocks keep their
+/// content verbatim, and display math keeps its TeX source for the
+/// TeX renderer.
+public enum MarkdownBlock: Equatable, Sendable {
+    case heading(level: Int, runs: [MarkdownRun])
+    case paragraph(runs: [MarkdownRun])
+    case quote(runs: [MarkdownRun])
+    /// `start` is the number of the first ordered item (1 for unordered
+    /// lists and lists that begin at 1); later items number sequentially
+    /// from it, regardless of the numbers written in the source.
+    case list(ordered: Bool, start: Int, items: [[MarkdownRun]])
+    case codeBlock(language: String?, code: String)
+    /// A `$$...$$` display-math block, holding the inner TeX source.
+    case displayMath(source: String)
+}
+
+/// Block-level Markdown parser for assistant replies.
+///
+/// Supports headings (`#`–`######`), fenced code blocks, block quotes,
+/// unordered and ordered lists, paragraphs, inline `**bold**`,
+/// `*italic*`, and `` `inline code` ``, plus inline `$...$` math and
+/// `$$...$$` display-math blocks. Inline math becomes a math run and
+/// display math a `displayMath` block; both are typeset by the TeX
+/// renderer, which falls back to the source text when the TeX is
+/// malformed or unsupported. Code spans and fenced code stay literal.
+///
+/// The parser is total: it never throws. Unbalanced markers stay
+/// literal, an unclosed fence becomes a code block with the content
+/// accumulated so far, and empty input yields no blocks. Rendering is
+/// separate from storage — the original message text is never modified.
+public enum MarkdownParser {
+    public static func parse(_ markdown: String) -> [MarkdownBlock] {
+        let lines = markdown.components(separatedBy: "\n")
+        var blocks: [MarkdownBlock] = []
+        var index = 0
+
+        while index < lines.count {
+            let line = lines[index]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            if trimmed.isEmpty {
+                index += 1
+                continue
+            }
+
+            // Fenced code block.
+            if trimmed.hasPrefix("```") {
+                let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                var codeLines: [String] = []
+                index += 1
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    if candidate.hasPrefix("```") {
+                        index += 1
+                        break
+                    }
+                    codeLines.append(lines[index])
+                    index += 1
+                }
+                blocks.append(.codeBlock(language: language.isEmpty ? nil : language,
+                                         code: codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            // Display math: a line starting with `$$`, closed by the
+            // next `$$` (possibly on a later line, e.g. an aligned
+            // environment). An unclosed `$$` still becomes a display
+            // block with what was seen; the TeX renderer falls back to
+            // source text when it cannot parse it.
+            if trimmed.hasPrefix("$$") {
+                let first = String(trimmed.dropFirst(2))
+                index += 1
+                if let end = first.range(of: "$$") {
+                    blocks.append(.displayMath(source: String(first[first.startIndex..<end.lowerBound])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)))
+                    continue
+                }
+                var parts = [first]
+                while index < lines.count {
+                    let next = lines[index]
+                    index += 1
+                    if let end = next.range(of: "$$") {
+                        parts.append(String(next[next.startIndex..<end.lowerBound]))
+                        break
+                    }
+                    parts.append(next)
+                }
+                blocks.append(.displayMath(source: parts.joined(separator: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)))
+                continue
+            }
+
+            // Heading.
+            if let (level, content) = headingParts(of: trimmed) {
+                blocks.append(.heading(level: level, runs: parseInline(content)))
+                index += 1
+                continue
+            }
+
+            // Block quote: consecutive `>` lines group into one block.
+            if trimmed.hasPrefix(">") {
+                var quoteLines: [String] = []
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    guard candidate.hasPrefix(">") else { break }
+                    var content = String(candidate.dropFirst())
+                    if content.hasPrefix(" ") { content.removeFirst() }
+                    quoteLines.append(content)
+                    index += 1
+                }
+                let joined = quoteLines.joined(separator: " ")
+                blocks.append(.quote(runs: parseInline(joined)))
+                continue
+            }
+
+            // List: consecutive items of the same kind group into one block.
+            // The first item's number is the list's start; later items
+            // number sequentially from it.
+            if let (ordered, number, _) = listItemParts(of: trimmed) {
+                var items: [[MarkdownRun]] = []
+                while index < lines.count {
+                    let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                    guard let (itemOrdered, _, itemContent) = listItemParts(of: candidate),
+                          itemOrdered == ordered else { break }
+                    items.append(parseInline(itemContent))
+                    index += 1
+                }
+                blocks.append(.list(ordered: ordered, start: number ?? 1, items: items))
+                continue
+            }
+
+            // Paragraph: consecutive lines that start no other block.
+            var paragraphLines: [String] = []
+            while index < lines.count {
+                let candidate = lines[index].trimmingCharacters(in: .whitespaces)
+                if candidate.isEmpty
+                    || candidate.hasPrefix("```")
+                    || candidate.hasPrefix("$$")
+                    || headingParts(of: candidate) != nil
+                    || candidate.hasPrefix(">")
+                    || listItemParts(of: candidate) != nil {
+                    break
+                }
+                paragraphLines.append(lines[index])
+                index += 1
+            }
+            if !paragraphLines.isEmpty {
+                blocks.append(.paragraph(runs: parseInline(paragraphLines.joined(separator: "\n"))))
+            }
+        }
+        return blocks
+    }
+
+    // MARK: - Line classification
+
+    private static func headingParts(of trimmed: String) -> (level: Int, content: String)? {
+        var level = 0
+        for character in trimmed {
+            if character == "#" { level += 1 } else { break }
+        }
+        guard (1...6).contains(level) else { return nil }
+        let rest = trimmed.dropFirst(level)
+        guard rest.first == " " || rest.first == "\t" else { return nil }
+        let content = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces)
+        guard !content.isEmpty else { return nil }
+        return (level, content)
+    }
+
+    private static func listItemParts(of trimmed: String) -> (ordered: Bool, number: Int?, content: String)? {
+        // Unordered: `-`, `*`, or `+` followed by whitespace.
+        if let marker = trimmed.first, marker == "-" || marker == "*" || marker == "+" {
+            let rest = trimmed.dropFirst()
+            guard rest.first == " " || rest.first == "\t" else { return nil }
+            let content = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces)
+            guard !content.isEmpty else { return nil }
+            return (false, nil, content)
+        }
+        // Ordered: digits followed by `.` or `)` and whitespace. The
+        // number is kept so a list starting at e.g. 3 keeps its start.
+        // Accumulate with saturation at Int.max: model output may write
+        // a digit string far beyond Int's range, and that must neither
+        // reject the item nor let a later `start + index` trap.
+        var digits = ""
+        for character in trimmed {
+            if character.isNumber { digits.append(character) } else { break }
+        }
+        guard !digits.isEmpty else { return nil }
+        var number = 0
+        for character in digits {
+            guard let digit = character.wholeNumberValue else { return nil }
+            number = number > (Int.max - digit) / 10 ? Int.max : number * 10 + digit
+        }
+        let rest = trimmed.dropFirst(digits.count)
+        guard rest.first == "." || rest.first == ")" else { return nil }
+        let afterMarker = rest.dropFirst()
+        guard afterMarker.first == " " || afterMarker.first == "\t" else { return nil }
+        let content = String(afterMarker.dropFirst()).trimmingCharacters(in: .whitespaces)
+        guard !content.isEmpty else { return nil }
+        return (true, number, content)
+    }
+
+    // MARK: - Inline parsing
+
+    /// Parses `**bold**`, `*italic*`, `` `code` ``, and `$...$` math
+    /// (single line only). Unbalanced markers are emitted as literal
+    /// text. Math inside code spans is never extracted.
+    static func parseInline(_ text: String) -> [MarkdownRun] {
+        let chars = Array(text)
+        var runs: [MarkdownRun] = []
+        var plain = ""
+
+        func flushPlain() {
+            if !plain.isEmpty {
+                runs.append(MarkdownRun(text: plain))
+                plain = ""
+            }
+        }
+
+        var i = 0
+        while i < chars.count {
+            // Bold: `**...**`
+            if i + 1 < chars.count, chars[i] == "*", chars[i + 1] == "*" {
+                if let close = findMarker(chars, from: i + 2, marker: "**") {
+                    flushPlain()
+                    let inner = String(chars[(i + 2)..<close])
+                    for var run in parseInline(inner) {
+                        run.bold = true
+                        runs.append(run)
+                    }
+                    i = close + 2
+                    continue
+                }
+                // Unbalanced: keep the marker literal and move on.
+                plain.append(contentsOf: "**")
+                i += 2
+                continue
+            }
+            // Inline code: `` `...` `` (content taken verbatim).
+            if chars[i] == "`" {
+                if let close = findMarker(chars, from: i + 1, marker: "`") {
+                    flushPlain()
+                    let inner = String(chars[(i + 1)..<close])
+                    runs.append(MarkdownRun(text: inner, code: true))
+                    i = close + 1
+                    continue
+                }
+                plain.append("`")
+                i += 1
+                continue
+            }
+            // Inline math: `$...$` on the same line. `$$` is display
+            // math, handled at block level; a lone `$` with no closing
+            // partner on the line stays literal.
+            if chars[i] == "$" {
+                if i + 1 < chars.count, chars[i + 1] == "$" {
+                    plain.append("$")
+                    i += 1
+                    continue
+                }
+                var j = i + 1
+                while j < chars.count, chars[j] != "\n", chars[j] != "$" { j += 1 }
+                if j < chars.count, chars[j] == "$", j > i + 1 {
+                    flushPlain()
+                    let inner = String(chars[(i + 1)..<j])
+                    runs.append(MarkdownRun(text: inner, math: inner))
+                    i = j + 1
+                    continue
+                }
+                plain.append("$")
+                i += 1
+                continue
+            }
+            // Italic: `*...*`
+            if chars[i] == "*" {
+                if let close = findMarker(chars, from: i + 1, marker: "*") {
+                    flushPlain()
+                    let inner = String(chars[(i + 1)..<close])
+                    for var run in parseInline(inner) {
+                        run.italic = true
+                        runs.append(run)
+                    }
+                    i = close + 1
+                    continue
+                }
+                plain.append("*")
+                i += 1
+                continue
+            }
+            plain.append(chars[i])
+            i += 1
+        }
+        flushPlain()
+        return runs
+    }
+
+    private static func findMarker(_ chars: [Character], from start: Int, marker: String) -> Int? {
+        let markerChars = Array(marker)
+        guard markerChars.count == 1 || markerChars.count == 2 else { return nil }
+        var j = start
+        while j + markerChars.count <= chars.count {
+            if markerChars.count == 1 {
+                if chars[j] == markerChars[0] { return j }
+            } else if chars[j] == markerChars[0], chars[j + 1] == markerChars[1] {
+                return j
+            }
+            j += 1
+        }
+        return nil
+    }
+}

@@ -1,0 +1,291 @@
+import Testing
+import Foundation
+@testable import ChipmunkCore
+
+struct MarkdownTests {
+    private func makeStore() -> (SessionStore, URL) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chipmunk-tests-\(UUID().uuidString)", isDirectory: true)
+        return (SessionStore(directory: dir), dir)
+    }
+    private func cleanup(_ dir: URL) {
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // MARK: - Structure parsing
+
+    @Test func greenTheoremStyleSampleParsesStructure() {
+        // Sanitized sample mirroring the feature set of a real reply:
+        // headings, bold (including bold containing LaTeX), a block
+        // quote, a bullet list, numbered bold steps, and LaTeX that
+        // must stay visible as text.
+        let sample = #"""
+        Green's Theorem turns a **line integral** into a **double integral**.
+
+        ### 1. The theorem
+
+        Write the line integral as
+        $$\oint_C P(x,y)\,dx + Q(x,y)\,dy$$
+
+        > Remember: $Q_x - P_y$. $Q$ first.
+
+        * **$Q_x - P_y = 0$:** Then the closed integral is $0$.
+        * **Curve not closed:** Green's Theorem requires a closed curve.
+
+        **1. Identify $P$ and $Q$.**
+        **2. Check orientation.** Counterclockwise $\to$ use $+$ sign.
+        """#
+        let blocks = MarkdownParser.parse(sample)
+        #expect(blocks.count == 7)
+
+        // Paragraph with two bold runs.
+        guard case .paragraph(let firstRuns) = blocks[0] else {
+            Issue.record("expected first block to be a paragraph")
+            return
+        }
+        #expect(firstRuns.contains(MarkdownRun(text: "line integral", bold: true)))
+        #expect(firstRuns.contains(MarkdownRun(text: "double integral", bold: true)))
+
+        // Heading level 3.
+        guard case .heading(let level, let headingRuns) = blocks[1] else {
+            Issue.record("expected heading block")
+            return
+        }
+        #expect(level == 3)
+        #expect(headingRuns == [MarkdownRun(text: "1. The theorem")])
+
+        // "Write the line integral as" stays a paragraph, and the
+        // display math becomes its own block, keeping the TeX source.
+        guard case .paragraph(let leadRuns) = blocks[2] else {
+            Issue.record("expected lead-in paragraph")
+            return
+        }
+        #expect(leadRuns.map(\.text).joined() == "Write the line integral as")
+
+        guard case .displayMath(let mathSource) = blocks[3] else {
+            Issue.record("expected display math block")
+            return
+        }
+        #expect(mathSource == #"\oint_C P(x,y)\,dx + Q(x,y)\,dy"#)
+
+        // Block quote: inline math becomes a math run, plain text
+        // stays text.
+        guard case .quote(let quoteRuns) = blocks[4] else {
+            Issue.record("expected quote block")
+            return
+        }
+        #expect(quoteRuns.contains(MarkdownRun(text: "Remember: ", math: nil)))
+        #expect(quoteRuns.contains(MarkdownRun(text: "Q_x - P_y", math: "Q_x - P_y")))
+        #expect(quoteRuns.contains(MarkdownRun(text: ". ", math: nil)))
+        #expect(quoteRuns.contains(MarkdownRun(text: "Q", math: "Q")))
+        #expect(quoteRuns.last?.text == " first.")
+
+        // Bullet list: two items, first item starts with a bold math run.
+        guard case .list(let ordered, let start, let items) = blocks[5] else {
+            Issue.record("expected list block")
+            return
+        }
+        #expect(ordered == false)
+        #expect(start == 1)
+        #expect(items.count == 2)
+        #expect(items[0].first == MarkdownRun(text: "Q_x - P_y = 0", bold: true, math: "Q_x - P_y = 0"))
+
+        // Numbered bold steps parse as bold runs in the final paragraph.
+        guard case .paragraph(let stepsRuns) = blocks[6] else {
+            Issue.record("expected steps paragraph")
+            return
+        }
+        // The math inside the bold steps becomes math runs (still bold).
+        #expect(stepsRuns.contains(MarkdownRun(text: "1. Identify ", bold: true)))
+        #expect(stepsRuns.contains(MarkdownRun(text: "P", bold: true, math: "P")))
+        #expect(stepsRuns.contains(MarkdownRun(text: "2. Check orientation.", bold: true)))
+    }
+
+    @Test func fencedCodeBlockCapturesLanguageAndVerbatimContent() {
+        let input = #"""
+        Here is code:
+
+        ```swift
+        let x = "**not bold**"
+        ```
+
+        After.
+        """#
+        let blocks = MarkdownParser.parse(input)
+        #expect(blocks.count == 3)
+        guard case .codeBlock(let language, let code) = blocks[1] else {
+            Issue.record("expected a code block")
+            return
+        }
+        #expect(language == "swift")
+        // Markers inside a fence are not parsed as inline markup.
+        #expect(code == #"let x = "**not bold**""#)
+
+        // An unclosed fence becomes a code block with what was seen.
+        let unclosed = MarkdownParser.parse("```\nlet a = 1")
+        #expect(unclosed == [.codeBlock(language: nil, code: "let a = 1")])
+
+        // Code lines are verbatim: leading whitespace and LaTeX-looking
+        // text are not trimmed or parsed as inline markup.
+        let verbatim = MarkdownParser.parse("```\n  indented $x^2$ and **bold**\n```")
+        #expect(verbatim == [.codeBlock(language: nil, code: "  indented $x^2$ and **bold**")])
+    }
+
+    @Test func orderedListGroupsItems() {
+        let blocks = MarkdownParser.parse("1. First\n2. Second\n\nPlain.")
+        #expect(blocks.count == 2)
+        guard case .list(let ordered, let start, let items) = blocks[0] else {
+            Issue.record("expected ordered list")
+            return
+        }
+        #expect(ordered == true)
+        #expect(start == 1)
+        #expect(items.count == 2)
+        #expect(items[0] == [MarkdownRun(text: "First")])
+        #expect(items[1] == [MarkdownRun(text: "Second")])
+    }
+
+    @Test func orderedListPreservesStartingNumber() {
+        // A list starting at 3 must not be renumbered from 1, and
+        // later items number sequentially from the start.
+        let blocks = MarkdownParser.parse("3. Third\n4. Fourth\n\nPlain.")
+        #expect(blocks.count == 2)
+        guard case .list(let ordered, let start, let items) = blocks[0] else {
+            Issue.record("expected ordered list")
+            return
+        }
+        #expect(ordered == true)
+        #expect(start == 3)
+        #expect(items.count == 2)
+        #expect(items[0] == [MarkdownRun(text: "Third")])
+        #expect(items[1] == [MarkdownRun(text: "Fourth")])
+
+        // The `)` delimiter keeps the number too.
+        let paren = MarkdownParser.parse("5) Fifth")
+        #expect(paren == [.list(ordered: true, start: 5, items: [[MarkdownRun(text: "Fifth")]])])
+    }
+
+    @Test func orderedListStartSaturatesInsteadOfOverflowing() {
+        // Regression: a start beyond Int.max (26 digits, as a model
+        // might emit) used to fail `Int(digits)` and drop the item,
+        // and a start of exactly Int.max trapped in `start + index`
+        // when a second item rendered. The start now saturates at
+        // Int.max instead of rejecting the item or trapping.
+        let huge = String(repeating: "9", count: 26)
+        let blocks = MarkdownParser.parse("\(huge). First\n1. Second")
+        #expect(blocks.count == 1)
+        guard case .list(let ordered, let start, let items) = blocks[0] else {
+            Issue.record("expected ordered list")
+            return
+        }
+        #expect(ordered == true)
+        #expect(start == Int.max)
+        #expect(items.count == 2)
+        #expect(items[0] == [MarkdownRun(text: "First")])
+        #expect(items[1] == [MarkdownRun(text: "Second")])
+
+        // Normal starts are unaffected.
+        guard case .list(_, let normalStart, _) = MarkdownParser.parse("3. Third").first else {
+            Issue.record("expected ordered list")
+            return
+        }
+        #expect(normalStart == 3)
+    }
+
+    @Test func emptyInputYieldsNoBlocks() {
+        #expect(MarkdownParser.parse("") == [])
+        #expect(MarkdownParser.parse("   \n\n") == [])
+    }
+
+    // MARK: - Inline parsing
+
+    @Test func unbalancedMarkersStayLiteral() {
+        let runs = MarkdownParser.parseInline("**unclosed and *lone")
+        #expect(runs == [MarkdownRun(text: "**unclosed and *lone")])
+
+        let blocks = MarkdownParser.parse("**unclosed")
+        #expect(blocks == [.paragraph(runs: [MarkdownRun(text: "**unclosed")])])
+    }
+
+    @Test func inlineMathBecomesMathRun() {
+        let runs = MarkdownParser.parseInline(#"$P\,dx+Q\,dy$"#)
+        #expect(runs == [MarkdownRun(text: #"P\,dx+Q\,dy"#, math: #"P\,dx+Q\,dy"#)])
+
+        // Unclosed `$` stays literal.
+        #expect(MarkdownParser.parseInline("cost is $5") == [MarkdownRun(text: "cost is $5")])
+
+        // Math inside a code span is never extracted.
+        let codeRuns = MarkdownParser.parseInline("Use `$x^2$` here.")
+        #expect(codeRuns.contains(MarkdownRun(text: "$x^2$", code: true)))
+        #expect(!codeRuns.contains(where: { $0.math != nil }))
+    }
+
+    @Test func displayMathBlockExtraction() {
+        let blocks = MarkdownParser.parse("Before.\n\n$$x^2 + y^2 = 1$$\n\nAfter.")
+        #expect(blocks.count == 3)
+        #expect(blocks[1] == .displayMath(source: "x^2 + y^2 = 1"))
+
+        // Multi-line display math (an aligned environment) keeps its
+        // newlines and `\\` row separators.
+        let aligned = MarkdownParser.parse("$$\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}$$")
+        #expect(aligned == [.displayMath(source: "\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}")])
+    }
+
+    @Test func inlineCodeIsLiteral() {
+        let runs = MarkdownParser.parseInline("Use `**not bold**` here.")
+        #expect(runs.contains(MarkdownRun(text: "**not bold**", code: true)))
+        #expect(runs.first?.text == "Use ")
+        #expect(runs.last?.text == " here.")
+    }
+
+    // MARK: - Storage: rendering never touches stored text
+
+    @Test func markdownContentSurvivesStorageRoundTrip() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        let content = "### Heading\n\n**bold** and $x^2$"
+        let session = try await store.create()
+        _ = try await store.appendAssistantMessage(to: session, content: content, state: .complete)
+        let reopened = SessionStore(directory: dir)
+        let loaded = try await reopened.load(id: session.id)
+        #expect(loaded.messages.first?.content == content)
+        // And the stored text still parses as Markdown.
+        guard case .heading(let level, _) = MarkdownParser.parse(content).first else {
+            Issue.record("stored content should parse as a heading")
+            return
+        }
+        #expect(level == 3)
+    }
+
+    @Test func olderSessionFileWithMarkdownStillOpens() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let json = #"""
+        {
+          "createdAt": "2025-12-20T10:00:00Z",
+          "id": "old-session-1",
+          "messages": [
+            {
+              "at": "2025-12-20T10:01:00Z",
+              "content": "### Heading\n\n**bold** and $x^2$",
+              "id": "11111111-1111-1111-1111-111111111111",
+              "position": 1,
+              "role": "assistant",
+              "state": "complete"
+            }
+          ],
+          "model": "Opus 9.9",
+          "nextEvent": 2,
+          "schemaVersion": 1,
+          "title": "Old",
+          "updatedAt": "2025-12-20T10:01:00Z"
+        }
+        """#
+        try Data(json.utf8).write(to: dir.appendingPathComponent("old-session-1.json"))
+        let loaded = try await store.load(id: "old-session-1")
+        #expect(loaded.schemaVersion == 1)
+        #expect(loaded.messages.count == 1)
+        #expect(loaded.messages.first?.content == "### Heading\n\n**bold** and $x^2$")
+    }
+}

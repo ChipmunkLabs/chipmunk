@@ -270,9 +270,17 @@ private struct MessageRow: View {
                             )
                     }
                 }
-                // Free-form text, no surrounding box.
-                Text(message.content)
-                    .textSelection(.enabled)
+                // Free-form text, no surrounding box. Only completed
+                // replies render as Markdown; interrupted/failed replies
+                // and streaming drafts (StreamingRow) stay plain text
+                // until a reply completes and is stored.
+                if message.state == .complete {
+                    MarkdownView(content: message.content)
+                        .textSelection(.enabled)
+                } else {
+                    Text(message.content)
+                        .textSelection(.enabled)
+                }
             }
         }
     }

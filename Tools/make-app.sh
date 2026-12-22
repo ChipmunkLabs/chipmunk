@@ -30,6 +30,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Chipmunk"
 chmod +x "$APP/Contents/MacOS/Chipmunk"
 
+# SwiftMath loads its math fonts from SwiftPM's resource bundle via
+# `Bundle.module`. Copy the bundle into the app so the packaged app
+# typesets offline instead of looking only in the build directory.
+PRODUCTS_DIR=".build/out/Products/$PRODUCT_DIR"
+cp -R "$PRODUCTS_DIR/SwiftMath_SwiftMath.bundle" "$APP/Contents/Resources/"
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
