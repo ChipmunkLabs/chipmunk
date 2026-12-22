@@ -282,6 +282,32 @@ struct MarkdownTests {
         #expect(MarkdownParser.parseInline("cost is $5") == [MarkdownRun(text: "cost is $5")])
     }
 
+    @Test func escapedDollarInsideMathSpanStaysInSource() {
+        // A `\$` inside a math span is an escaped dollar that stays in the
+        // TeX source; it never closes the span, so the real closing `$`
+        // after it still ends the math. `$x + \$y$` typesets `x + \$y`
+        // rather than closing at the escaped dollar and leaving `y$` behind.
+        let reviewer = MarkdownParser.parseInline(#"$x + \$y$"#)
+        #expect(reviewer == [MarkdownRun(text: #"x + \$y"#, math: #"x + \$y"#)])
+
+        // The escaped dollar need not be surrounded by spaces; the span
+        // still closes at the next unescaped `$`.
+        let adjacent = MarkdownParser.parseInline(#"$x\$y$"#)
+        #expect(adjacent == [MarkdownRun(text: #"x\$y"#, math: #"x\$y"#)])
+
+        // Text after the real closing `$` is plain text, not more math.
+        let trailing = MarkdownParser.parseInline(#"The value $x + \$y$ and more."#)
+        #expect(trailing == [
+            MarkdownRun(text: "The value "),
+            MarkdownRun(text: #"x + \$y"#, math: #"x + \$y"#),
+            MarkdownRun(text: " and more."),
+        ])
+
+        // Two escaped dollars in one span both stay in the source.
+        let doubled = MarkdownParser.parseInline(#"$a \$ b \$ c$"#)
+        #expect(doubled == [MarkdownRun(text: #"a \$ b \$ c"#, math: #"a \$ b \$ c"#)])
+    }
+
     @Test func inlineCodeIsLiteral() {
         let runs = MarkdownParser.parseInline("Use `**not bold**` here.")
         #expect(runs.contains(MarkdownRun(text: "**not bold**", code: true)))

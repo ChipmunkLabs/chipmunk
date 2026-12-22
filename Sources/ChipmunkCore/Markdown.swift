@@ -321,8 +321,26 @@ public enum MarkdownParser {
                     i += 1
                     continue
                 }
+                // Search for the closing `$`, skipping escaped characters so
+                // a `\$` inside the math is a literal dollar that stays in
+                // the source instead of ending the span early. `$x + \$y$`
+                // therefore typesets `x + \$y` rather than closing at the
+                // escaped dollar and leaving `y$` behind.
                 var j = i + 1
-                while j < chars.count, chars[j] != "\n", chars[j] != "$" { j += 1 }
+                while j < chars.count, chars[j] != "\n" {
+                    if chars[j] == "\\" {
+                        // A backslash escapes the next character, so it can
+                        // never be a delimiter; skip past the escaped pair.
+                        // Never step over a newline: inline math stays on
+                        // one line.
+                        j += (j + 1 < chars.count && chars[j + 1] != "\n") ? 2 : 1
+                        continue
+                    }
+                    if chars[j] == "$" {
+                        break
+                    }
+                    j += 1
+                }
                 if j < chars.count, chars[j] == "$", j > i + 1,
                    isMathClose(chars, at: j) {
                     flushPlain()
