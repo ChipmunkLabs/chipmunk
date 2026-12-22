@@ -231,6 +231,57 @@ struct MarkdownTests {
         #expect(aligned == [.displayMath(source: "\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}")])
     }
 
+    @Test func trailingTextAfterClosingDisplayMathStaysVisible() {
+        // Single-line `$$...$$` with trailing text: the math block keeps
+        // only the TeX, and the text after the closing `$$` becomes its
+        // own paragraph instead of disappearing from the reply.
+        let singleLine = MarkdownParser.parse("$$x^2$$ Explanation after math")
+        #expect(singleLine == [
+            .displayMath(source: "x^2"),
+            .paragraph(runs: [MarkdownRun(text: "Explanation after math")]),
+        ])
+
+        // Multi-line display math with trailing text after the closing
+        // `$$` on the last line keeps the explanation too.
+        let multiLine = MarkdownParser.parse("$$\nx^2 + y^2 = 1\n$$ Explanation after math")
+        #expect(multiLine == [
+            .displayMath(source: "x^2 + y^2 = 1"),
+            .paragraph(runs: [MarkdownRun(text: "Explanation after math")]),
+        ])
+
+        // A closing `$$` alone on its line still ends the math block and
+        // the next line starts a fresh paragraph.
+        let noTrailing = MarkdownParser.parse("$$x^2$$\nNext paragraph")
+        #expect(noTrailing == [
+            .displayMath(source: "x^2"),
+            .paragraph(runs: [MarkdownRun(text: "Next paragraph")]),
+        ])
+    }
+
+    @Test func currencyAndEscapedDollarsStayLiteral() {
+        // Currency amounts must not be read as math: a `$` followed by a
+        // digit that would close on a space stays literal, so both amounts
+        // survive into the rendered reply.
+        let currency = MarkdownParser.parseInline("It costs $100 and saves $20.")
+        #expect(currency == [MarkdownRun(text: "It costs $100 and saves $20.")])
+
+        // An escaped `\$` is always a literal dollar sign, never a delimiter.
+        let escaped = MarkdownParser.parseInline(#"The price is \$100 exactly."#)
+        #expect(escaped == [MarkdownRun(text: #"The price is \$100 exactly."#)])
+
+        // Ordinary `$x$` math still typesets, and a currency `$` later on
+        // the same line stays literal rather than pairing back.
+        let mixed = MarkdownParser.parseInline("The value $x$ costs $100.")
+        #expect(mixed == [
+            MarkdownRun(text: "The value "),
+            MarkdownRun(text: "x", math: "x"),
+            MarkdownRun(text: " costs $100."),
+        ])
+
+        // A lone `$` with no closing partner on the line stays literal.
+        #expect(MarkdownParser.parseInline("cost is $5") == [MarkdownRun(text: "cost is $5")])
+    }
+
     @Test func inlineCodeIsLiteral() {
         let runs = MarkdownParser.parseInline("Use `**not bold**` here.")
         #expect(runs.contains(MarkdownRun(text: "**not bold**", code: true)))

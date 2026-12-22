@@ -55,7 +55,7 @@ public enum MarkdownBlock: Equatable, Sendable {
 /// separate from storage — the original message text is never modified.
 public enum MarkdownParser {
     public static func parse(_ markdown: String) -> [MarkdownBlock] {
-        let lines = markdown.components(separatedBy: "\n")
+        var lines = markdown.components(separatedBy: "\n")
         var blocks: [MarkdownBlock] = []
         var index = 0
 
@@ -92,23 +92,43 @@ public enum MarkdownParser {
             // environment). An unclosed `$$` still becomes a display
             // block with what was seen; the TeX renderer falls back to
             // source text when it cannot parse it.
+            //
+            // Text after the closing `$$` on the same line is not part
+            // of the math: it is rewritten into the current line and
+            // reprocessed as its own block, so `$$x^2$$ trailing`
+            // yields a math block followed by a paragraph, not a lost
+            // explanation.
             if trimmed.hasPrefix("$$") {
                 let first = String(trimmed.dropFirst(2))
-                index += 1
                 if let end = first.range(of: "$$") {
+                    // Single-line `$$...$$`, possibly with trailing text.
                     blocks.append(.displayMath(source: String(first[first.startIndex..<end.lowerBound])
                         .trimmingCharacters(in: .whitespacesAndNewlines)))
+                    let tail = String(first[end.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    if tail.isEmpty {
+                        index += 1
+                    } else {
+                        lines[index] = tail
+                    }
                     continue
                 }
+                // Multi-line: read following lines until the closing `$$`.
+                index += 1
                 var parts = [first]
                 while index < lines.count {
                     let next = lines[index]
-                    index += 1
                     if let end = next.range(of: "$$") {
                         parts.append(String(next[next.startIndex..<end.lowerBound]))
+                        let tail = String(next[end.upperBound...]).trimmingCharacters(in: .whitespaces)
+                        if tail.isEmpty {
+                            index += 1
+                        } else {
+                            lines[index] = tail
+                        }
                         break
                     }
                     parts.append(next)
+                    index += 1
                 }
                 blocks.append(.displayMath(source: parts.joined(separator: "\n")
                     .trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -273,18 +293,38 @@ public enum MarkdownParser {
                 i += 1
                 continue
             }
-            // Inline math: `$...$` on the same line. `$$` is display
-            // math, handled at block level; a lone `$` with no closing
-            // partner on the line stays literal.
+            // Inline math: `$...$` on the same line. A `$` opens math
+            // only when followed by non-space, and closes only when
+            // preceded by non-space and followed by non-digit; `\$` is
+            // always a literal dollar. This keeps currency amounts like
+            // "$100 and saves $20." out of math while ordinary `$x$`
+            // still typesets. `$$` is display math, handled at block
+            // level, so a lone `$` with no valid closing partner on the
+            // line stays literal.
             if chars[i] == "$" {
                 if i + 1 < chars.count, chars[i + 1] == "$" {
                     plain.append("$")
                     i += 1
                     continue
                 }
+                // An escaped `\$` is a literal dollar sign, never a delimiter.
+                if i > 0, chars[i - 1] == "\\" {
+                    plain.append("$")
+                    i += 1
+                    continue
+                }
+                // An opening `$` must be followed by non-space, and a
+                // closing `$` must be preceded by non-space and followed
+                // by non-digit.
+                if i + 1 < chars.count, isMathSpace(chars[i + 1]) {
+                    plain.append("$")
+                    i += 1
+                    continue
+                }
                 var j = i + 1
                 while j < chars.count, chars[j] != "\n", chars[j] != "$" { j += 1 }
-                if j < chars.count, chars[j] == "$", j > i + 1 {
+                if j < chars.count, chars[j] == "$", j > i + 1,
+                   isMathClose(chars, at: j) {
                     flushPlain()
                     let inner = String(chars[(i + 1)..<j])
                     runs.append(MarkdownRun(text: inner, math: inner))
@@ -331,5 +371,23 @@ public enum MarkdownParser {
             j += 1
         }
         return nil
+    }
+
+    /// True when `c` is a whitespace character. A `$` followed by
+    /// whitespace cannot open a math span, which keeps currency amounts
+    /// like "$100 and saves $20." out of math.
+    private static func isMathSpace(_ c: Character) -> Bool {
+        c == " " || c == "\t" || c == "\n" || c == "\r"
+    }
+
+    /// True when the `$` at `chars[j]` can close a math span. A closing
+    /// `$` must be preceded by non-space (so the math has content right
+    /// before it) and must not be followed by a digit (so a currency
+    /// amount like "$20." keeps its dollar literal instead of pairing
+    /// with an earlier `$`).
+    private static func isMathClose(_ chars: [Character], at j: Int) -> Bool {
+        if j > 0, isMathSpace(chars[j - 1]) { return false }
+        if j + 1 < chars.count, chars[j + 1].isNumber { return false }
+        return true
     }
 }
