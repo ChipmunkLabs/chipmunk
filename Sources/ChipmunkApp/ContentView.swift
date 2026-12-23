@@ -3,7 +3,7 @@ import ChipmunkCore
 
 /// Layout decisions (reversible, for Donghui's review):
 ///   - User messages: right-aligned bubble.
-///   - Assistant responses: left-aligned plain text, no surrounding box.
+///   - Assistant responses: left-aligned rendered Markdown/LaTeX, no surrounding box.
 ///   - Model selector lives in the composer; attachment control is a
 ///     disabled placeholder until file uploads land.
 ///   - Connection state is always visible in the sidebar footer.
@@ -12,6 +12,12 @@ struct ContentView: View {
     @State private var input = ""
     @State private var selection: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// Whether the transcript should follow new streaming output. Driven
+    /// by scroll geometry via `ScrollFollowState`: following stops when the
+    /// reader scrolls up into earlier messages and resumes only when they
+    /// scroll back to the bottom.
+    @State private var scrollFollow = ScrollFollowState()
+    @State private var transcriptMetrics = TranscriptMetrics(contentHeight: 0, offset: 0)
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -125,24 +131,95 @@ struct ContentView: View {
         Group {
             if let session = viewModel.current {
             VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ForEach(session.messages) { message in
-                            MessageRow(message: message)
+                GeometryReader { viewport in
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                VStack(alignment: .leading, spacing: 16) {
+                                    ForEach(session.messages) { message in
+                                        MessageRow(
+                                            message: message,
+                                            showRetry: !viewModel.isStreaming
+                                                && viewModel.canRetryLastReply
+                                                && message.id == session.messages.last?.id,
+                                            onRetry: { viewModel.retryLastReply() }
+                                        )
+                                    }
+                                    if viewModel.isStreaming {
+                                        StreamingRow(draft: viewModel.draftReply)
+                                    }
+                                    if session.messages.isEmpty && !viewModel.isStreaming {
+                                        Text("Send a message to start. Replies stream from your local model.")
+                                            .foregroundStyle(.secondary)
+                                            .frame(maxWidth: .infinity, alignment: .center)
+                                            .padding(.top, 40)
+                                    }
+                                }
+                                .padding(20)
+                                .frame(maxWidth: 760, alignment: .leading)
+                                .frame(maxWidth: .infinity)
+
+                                // Bottom sentinel sits after the content's
+                                // own bottom padding, so "bottom" means the
+                                // true end of the scrollable content.
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("bottom")
+                            }
+                            .background(
+                                GeometryReader { content in
+                                    let metrics = TranscriptMetrics(
+                                        contentHeight: Double(content.size.height),
+                                        offset: Double(
+                                            -content.frame(in: .named("transcriptScroll")).minY
+                                        )
+                                    )
+                                    // Geometry values change during scrolling
+                                    // without re-rendering the surrounding
+                                    // view, so handle them here with
+                                    // onChange rather than a PreferenceKey.
+                                    Color.clear
+                                        .onAppear {
+                                            updateTranscriptMetrics(
+                                                metrics,
+                                                viewportHeight: Double(viewport.size.height)
+                                            )
+                                        }
+                                        .onChange(of: metrics) { newMetrics in
+                                            updateTranscriptMetrics(
+                                                newMetrics,
+                                                viewportHeight: Double(viewport.size.height)
+                                            )
+                                        }
+                                }
+                            )
                         }
-                        if viewModel.isStreaming {
-                            StreamingRow(draft: viewModel.draftReply)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .coordinateSpace(name: "transcriptScroll")
+                        .onChange(of: viewport.size.height) { newHeight in
+                            scrollFollow.update(
+                                contentHeight: transcriptMetrics.contentHeight,
+                                viewportHeight: Double(newHeight),
+                                offset: transcriptMetrics.offset
+                            )
+                            followBottom(proxy)
                         }
-                        if session.messages.isEmpty && !viewModel.isStreaming {
-                            Text("Send a message to start. Replies stream from your local model.")
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.top, 40)
+                        .onChange(of: viewModel.draftReply) { _ in
+                            followBottom(proxy)
+                        }
+                        .onChange(of: session.messages.count) { _ in
+                            followBottom(proxy)
+                        }
+                        .onChange(of: viewModel.isStreaming) { _ in
+                            followBottom(proxy)
+                        }
+                        .onAppear {
+                            resetScrollFollow(proxy)
+                        }
+                        .onChange(of: session.id) { _ in
+                            resetScrollFollow(proxy)
                         }
                     }
-                    .padding(20)
-                    .frame(maxWidth: 760, alignment: .leading)
-                    .frame(maxWidth: .infinity)
                 }
                 composer
                 Text(viewModel.statusMessage)
@@ -170,6 +247,37 @@ struct ContentView: View {
                     .padding(.leading, 72)
                     .offset(y: -28)
             }
+        }
+    }
+
+    private func updateTranscriptMetrics(
+        _ metrics: TranscriptMetrics,
+        viewportHeight: Double
+    ) {
+        transcriptMetrics = metrics
+        scrollFollow.update(
+            contentHeight: metrics.contentHeight,
+            viewportHeight: viewportHeight,
+            offset: metrics.offset
+        )
+    }
+
+    /// Auto-scroll to the end only while the reader is following the
+    /// bottom; scrolling up leaves their position untouched as new output
+    /// arrives.
+    private func followBottom(_ proxy: ScrollViewProxy) {
+        guard scrollFollow.isFollowing else { return }
+        proxy.scrollTo("bottom", anchor: .bottom)
+    }
+
+    /// A newly opened or switched session starts at its latest message and
+    /// follows new output until the reader scrolls away. Jump after the next
+    /// layout pass so a long transcript is scrolled after its content exists.
+    private func resetScrollFollow(_ proxy: ScrollViewProxy) {
+        scrollFollow.reset()
+        transcriptMetrics = TranscriptMetrics(contentHeight: 0, offset: 0)
+        DispatchQueue.main.async {
+            proxy.scrollTo("bottom", anchor: .bottom)
         }
     }
 
@@ -235,8 +343,17 @@ struct ContentView: View {
 
 // MARK: - Message rows
 
+/// Measured scrollable transcript content: total height (including bottom
+/// padding) and the current offset from the content's top.
+private struct TranscriptMetrics: Equatable {
+    var contentHeight: Double
+    var offset: Double
+}
+
 private struct MessageRow: View {
     let message: ChatMessage
+    var showRetry: Bool = false
+    var onRetry: () -> Void = {}
 
     var body: some View {
         switch message.role {
@@ -270,16 +387,22 @@ private struct MessageRow: View {
                             )
                     }
                 }
-                // Free-form text, no surrounding box. Only completed
-                // replies render as Markdown; interrupted/failed replies
-                // and streaming drafts (StreamingRow) stay plain text
-                // until a reply completes and is stored.
-                if message.state == .complete {
-                    MarkdownView(content: message.content)
-                        .textSelection(.enabled)
-                } else {
-                    Text(message.content)
-                        .textSelection(.enabled)
+                // Free-form text, no surrounding box. Every assistant
+                // state renders through the same Markdown/LaTeX view;
+                // the state badge stays visible and the stored raw text
+                // is never modified.
+                MarkdownView(content: message.content)
+                    .equatable()
+                    .textSelection(.enabled)
+                // The latest failed or interrupted attempt offers an
+                // explicit Retry: a fresh generation from the original
+                // prompt. The failed or partial reply stays visible
+                // above, and stays out of the retry's model context.
+                if showRetry, message.state == .failed || message.state == .interrupted {
+                    Button("Retry", action: onRetry)
+                        .buttonStyle(.bordered)
+                        .padding(.top, 4)
+                        .help("Generate a new reply to the original prompt")
                 }
             }
         }
@@ -304,8 +427,15 @@ private struct StreamingRow: View {
                             .stroke(.orange.opacity(0.6))
                     )
             }
-            Text(draft.isEmpty ? "…" : draft)
-                .textSelection(.enabled)
+            Group {
+                if draft.isEmpty {
+                    Text("…")
+                } else {
+                    MarkdownView(content: draft)
+                        .equatable()
+                }
+            }
+            .textSelection(.enabled)
         }
     }
 }

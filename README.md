@@ -28,7 +28,8 @@ swift test
 open .build/out/Chipmunk.app
 ```
 
-`swift test` runs the `ChipmunkCore` test suite (12 tests in 2 suites).
+`swift test` runs the `ChipmunkCore` unit tests and the `ChipmunkApp`
+chat orchestration tests.
 `./Tools/make-app.sh` builds a debug `Chipmunk.app` bundle in
 `.build/out/`; pass `release` for a release build. Conversations are
 stored as one JSON file per session in

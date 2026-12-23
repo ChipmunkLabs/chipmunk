@@ -9,6 +9,8 @@ import PackageDescription
 //     without touching the UI.
 //   - ChipmunkApp: SwiftUI interface only.
 //   - ChipmunkCoreTests: unit tests for the core logic.
+//   - ChipmunkAppTests: view-model orchestration tests through the real
+//     ChatViewModel, SessionStoring, and OMLXClient.
 //
 // SPM is used (not a hand-made .xcodeproj) so the app builds headlessly
 // with `swift build` / `swift test`.
@@ -40,6 +42,13 @@ let package = Package(
             dependencies: [
                 "ChipmunkCore",
                 .product(name: "SwiftMath", package: "SwiftMath"),
+            ]
+        ),
+        .testTarget(
+            name: "ChipmunkAppTests",
+            dependencies: [
+                "ChipmunkApp",
+                "ChipmunkCore",
             ]
         ),
     ]

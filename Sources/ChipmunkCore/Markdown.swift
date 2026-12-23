@@ -51,8 +51,10 @@ public enum MarkdownBlock: Equatable, Sendable {
 ///
 /// The parser is total: it never throws. Unbalanced markers stay
 /// literal, an unclosed fence becomes a code block with the content
-/// accumulated so far, and empty input yields no blocks. Rendering is
-/// separate from storage — the original message text is never modified.
+/// accumulated so far, an unclosed `$$` stays literal text so in-flight
+/// or interrupted math remains readable, and empty input yields no
+/// blocks. Rendering is separate from storage — the original message
+/// text is never modified.
 public enum MarkdownParser {
     public static func parse(_ markdown: String) -> [MarkdownBlock] {
         var lines = markdown.components(separatedBy: "\n")
@@ -89,9 +91,10 @@ public enum MarkdownParser {
 
             // Display math: a line starting with `$$`, closed by the
             // next `$$` (possibly on a later line, e.g. an aligned
-            // environment). An unclosed `$$` still becomes a display
-            // block with what was seen; the TeX renderer falls back to
-            // source text when it cannot parse it.
+            // environment). An unclosed `$$` stays literal text: while a
+            // reply is streaming (or if it was interrupted mid-block),
+            // the delimiters and TeX source remain readable instead of
+            // turning into an empty or half-parsed math block.
             //
             // Text after the closing `$$` on the same line is not part
             // of the math: it is rewritten into the current line and
@@ -113,25 +116,38 @@ public enum MarkdownParser {
                     continue
                 }
                 // Multi-line: read following lines until the closing `$$`.
-                index += 1
                 var parts = [first]
-                while index < lines.count {
-                    let next = lines[index]
+                var scan = index + 1
+                var closingLine: Int?
+                var tail = ""
+                while scan < lines.count {
+                    let next = lines[scan]
                     if let end = next.range(of: "$$") {
                         parts.append(String(next[next.startIndex..<end.lowerBound]))
-                        let tail = String(next[end.upperBound...]).trimmingCharacters(in: .whitespaces)
-                        if tail.isEmpty {
-                            index += 1
-                        } else {
-                            lines[index] = tail
-                        }
+                        tail = String(next[end.upperBound...]).trimmingCharacters(in: .whitespaces)
+                        closingLine = scan
                         break
                     }
                     parts.append(next)
-                    index += 1
+                    scan += 1
+                }
+                guard let closingLine else {
+                    // No closing `$$` yet: keep the exact raw text as a
+                    // literal paragraph so nothing disappears while tokens
+                    // arrive or in an interrupted/failed reply.
+                    let raw = lines[index...].joined(separator: "\n")
+                    blocks.append(.paragraph(runs: [MarkdownRun(text: raw)]))
+                    index = lines.count
+                    continue
                 }
                 blocks.append(.displayMath(source: parts.joined(separator: "\n")
                     .trimmingCharacters(in: .whitespacesAndNewlines)))
+                if tail.isEmpty {
+                    index = closingLine + 1
+                } else {
+                    lines[closingLine] = tail
+                    index = closingLine
+                }
                 continue
             }
 

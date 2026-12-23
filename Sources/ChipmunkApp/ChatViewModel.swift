@@ -21,33 +21,75 @@ final class ChatViewModel: ObservableObject {
     @Published var renameText = ""
     @Published var showDeleteConfirm = false
 
-    private let store: SessionStore
+    private let store: any SessionStoring
     private let client: OMLXClient
-    private var streamTask: Task<Void, Never>?
+    /// The task running the whole generation: setup, streaming, and
+    /// completion. Cancelling it at any phase makes Stop effective; setup
+    /// and stream phases handle cancellation differently below.
+    private var generationTask: Task<Void, Never>?
+    /// Synchronous claim that only one generation (send or retry)
+    /// runs at a time. Taken before the first await in `send` /
+    /// `retryLastReply`, released by `finishGeneration(token:)` or by a
+    /// synchronous setup stop.
+    private var generationClaim = GenerationClaim()
+    private var generationCounter = 0
+    /// Token of the active generation, if any. A token guards setup and
+    /// completion continuations so a stopped/stale generation cannot touch
+    /// a newer generation's state.
+    private var activeGeneration: Int?
+    /// Lease passed to every store write of the active generation. Stop
+    /// during setup invalidates it synchronously before releasing the claim.
+    private var activeWriteLease: SessionWriteLease?
+    private enum GenerationPhase {
+        case idle
+        case setup
+        case streaming
+    }
+    private var generationPhase = GenerationPhase.idle
+    /// Monotonic epoch for sidebar refreshes. Older refreshes that finish
+    /// after a newer one are ignored instead of overwriting `sessions`.
+    private var sessionsRefreshEpoch = 0
+    /// Monotonic epoch for session navigation, deletes, and generation
+    /// starts. Async open/new/rename/reconcile results check it before
+    /// replacing `current`, so a late load cannot switch away from a newer
+    /// choice, resurrect a deleted session, or disturb an active generation.
+    private var sessionEpoch = 0
+    /// True while a delete task is in flight. Starting a generation then
+    /// could save a reply into a session that is about to be removed.
+    private var isDeletingSession = false
     private var pendingRenameID: String?
     private var pendingDeleteID: String?
-    /// An assistant reply whose save failed. It stays visible in the
-    /// transcript in memory and is retried on the next send to the
-    /// same session, instead of being silently dropped.
-    private var pendingUnsavedReply: (sessionID: String, content: String, state: MessageState)?
+    /// Assistant replies whose save failed, keyed by session. Each stays
+    /// visible in the transcript in memory and is retried on the next send
+    /// to that session, instead of being silently dropped. The full message
+    /// (including its ID) is kept so concurrent retry attempts can detect
+    /// that it was already persisted instead of appending a duplicate.
+    private var pendingUnsavedReplies: [String: ChatMessage] = [:]
 
     init(
-        store: SessionStore = SessionStore(directory: SessionStore.defaultDirectory),
-        client: OMLXClient = OMLXClient()
+        store: any SessionStoring = SessionStore(directory: SessionStore.defaultDirectory),
+        client: OMLXClient = OMLXClient(),
+        autoLoad: Bool = true
     ) {
         self.store = store
         self.client = client
-        Task { await loadAll() }
+        if autoLoad {
+            Task { await loadAll() }
+        }
     }
 
     // MARK: - Loading
 
     func loadAll() async {
+        let epoch = sessionEpoch
         await refreshConnection()
         await refreshSessions()
-        if current == nil, let first = sessions.first {
-            await openSession(id: first.id)
+        // If the user already started a navigation or generation while the
+        // initial load was in flight, that newer action owns the session.
+        guard epoch == sessionEpoch, current == nil, let first = sessions.first else {
+            return
         }
+        await openSession(id: first.id)
     }
 
     func refreshConnection() async {
@@ -62,8 +104,15 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    /// Refresh sidebar summaries. Refreshes are ordered by a monotonic epoch
+    /// so a late-returning list from an older generation's completion cannot
+    /// overwrite a newer session open/send/retry refresh.
     func refreshSessions() async {
-        sessions = (try? await store.listSessions()) ?? []
+        sessionsRefreshEpoch += 1
+        let epoch = sessionsRefreshEpoch
+        let list = (try? await store.listSessions()) ?? []
+        guard epoch == sessionsRefreshEpoch else { return }
+        sessions = list
     }
 
     // MARK: - Sessions
@@ -71,41 +120,48 @@ final class ChatViewModel: ObservableObject {
     func newSession() async {
         // Creating a session mid-stream would move `current` away from
         // the session the stream is writing to.
-        guard !isStreaming else {
+        guard !isStreaming, activeGeneration == nil else {
             statusMessage = "Wait for the reply to finish, or stop it first."
             return
         }
+        sessionEpoch += 1
+        let epoch = sessionEpoch
         do {
             let session = try await store.create(
                 title: "New session",
                 model: selectedModel.isEmpty ? nil : selectedModel
             )
+            guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else {
+                // A newer navigation or generation superseded this create:
+                // remove the unused empty session instead of leaving it behind.
+                try? await store.delete(id: session.id)
+                await refreshSessions()
+                return
+            }
             current = session
             await refreshSessions()
         } catch {
+            guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }
             statusMessage = "Could not create session: \(error.localizedDescription)"
         }
     }
 
     func openSession(id: String) async {
-        guard !isStreaming else { return }
+        guard !isDeletingSession, !isStreaming, activeGeneration == nil else { return }
+        sessionEpoch += 1
+        let epoch = sessionEpoch
         do {
-            current = try await store.load(id: id)
+            let loaded = try await store.load(id: id)
+            guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }
             // Restore a reply whose save failed: it only exists in memory
             // until the next send to this session retries persisting it.
-            if let pending = pendingUnsavedReply, pending.sessionID == id, var restored = current {
-                restored.messages.append(ChatMessage(
-                    position: restored.nextEvent, role: .assistant,
-                    content: pending.content, state: pending.state
-                ))
-                restored.nextEvent += 1
-                current = restored
-            }
+            current = restoringPendingReply(into: loaded)
             if let model = current?.model, !model.isEmpty {
                 selectedModel = model
             }
             await refreshSessions()
         } catch {
+            guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }
             statusMessage = "Could not open session: \(error.localizedDescription)"
         }
     }
@@ -120,20 +176,35 @@ final class ChatViewModel: ObservableObject {
         guard let id = pendingRenameID else { return }
         // Session changes while a reply is in flight would be overwritten
         // when the stream saves its captured snapshot.
-        guard !isStreaming else {
+        guard !isStreaming, activeGeneration == nil else {
             statusMessage = "Wait for the reply to finish, or stop it first."
             pendingRenameID = nil
             return
         }
+        let epoch = sessionEpoch
+        let title = renameText
         Task {
             do {
                 let session = try await store.load(id: id)
-                _ = try await store.rename(session, title: renameText)
-                if current?.id == id {
-                    current = try await store.load(id: id)
+                // A send or retry may have started while the rename task was loading.
+                guard !isStreaming, activeGeneration == nil else {
+                    if epoch == sessionEpoch {
+                        statusMessage = "Wait for the reply to finish, or stop it first."
+                    }
+                    return
+                }
+                _ = try await store.rename(session, title: title)
+                if epoch == sessionEpoch, !isStreaming, activeGeneration == nil,
+                   current?.id == id {
+                    let reloaded = try await store.load(id: id)
+                    if epoch == sessionEpoch, !isStreaming, activeGeneration == nil,
+                       current?.id == id {
+                        current = restoringPendingReply(into: reloaded)
+                    }
                 }
                 await refreshSessions()
             } catch {
+                guard !isStreaming, activeGeneration == nil else { return }
                 statusMessage = "Rename failed: \(error.localizedDescription)"
             }
         }
@@ -149,89 +220,428 @@ final class ChatViewModel: ObservableObject {
         guard let id = pendingDeleteID else { return }
         // Deleting the session a stream is writing to would resurrect it
         // when the stream saves its captured snapshot.
-        guard !isStreaming else {
+        guard !isStreaming, activeGeneration == nil else {
             statusMessage = "Wait for the reply to finish, or stop it first."
             pendingDeleteID = nil
             return
         }
+        guard !isDeletingSession else {
+            statusMessage = "Wait for the previous delete to finish."
+            pendingDeleteID = nil
+            return
+        }
+        // Invalidate any in-flight session load created before this delete:
+        // its snapshot may still contain the session being deleted.
+        sessionEpoch += 1
+        isDeletingSession = true
+        pendingDeleteID = nil
         Task {
             do {
                 try await store.delete(id: id)
-                if current?.id == id { current = nil }
-                await refreshSessions()
-                if current == nil, let first = sessions.first {
-                    await openSession(id: first.id)
-                }
             } catch {
+                isDeletingSession = false
                 statusMessage = "Delete failed: \(error.localizedDescription)"
+                return
+            }
+            if current?.id == id { current = nil }
+            pendingUnsavedReplies[id] = nil
+            sessions.removeAll { $0.id == id }
+            let epoch = sessionEpoch
+            isDeletingSession = false
+            await refreshSessions()
+            if activeGeneration == nil, !isStreaming, !isDeletingSession,
+               epoch == sessionEpoch, current == nil, let first = sessions.first {
+                await openSession(id: first.id)
             }
         }
-        pendingDeleteID = nil
     }
 
     // MARK: - Chat
 
-    func send(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isStreaming else { return }
-        // Claim the stream synchronously: `isStreaming` must be true before
-        // the first await, or two quick sends both start from the same
-        // session snapshot and share draftReply / streamTask.
+    /// Claim a generation synchronously and return its token and write
+    /// lease. Only one send or retry can hold the claim at a time.
+    private func beginGeneration() -> (token: Int, lease: SessionWriteLease)? {
+        guard !isDeletingSession, generationClaim.claim() else { return nil }
+        sessionEpoch += 1
+        generationCounter += 1
+        let token = generationCounter
+        let lease = SessionWriteLease()
+        activeGeneration = token
+        activeWriteLease = lease
+        generationPhase = .setup
+        draftReply = ""
         isStreaming = true
-        Task { await sendAsync(trimmed) }
+        return (token, lease)
     }
 
-    private func sendAsync(_ text: String) async {
+    /// End a claimed generation: clear streaming UI state and release the
+    /// claim so the next send or retry can start.
+    private func finishGeneration(token: Int) {
+        guard activeGeneration == token else { return }
+        activeGeneration = nil
+        activeWriteLease = nil
+        generationPhase = .idle
+        generationTask = nil
+        isStreaming = false
+        generationClaim.release()
+    }
+
+    /// Setup continuations call this after every await: if Stop invalidated
+    /// this token or cancelled the task, abort without touching state.
+    private func ensureCurrent(_ token: Int) throws {
+        try Task.checkCancellation()
+        guard activeGeneration == token else { throw CancellationError() }
+    }
+
+    /// Switch the generation from setup to streaming only while it is still
+    /// current and not cancelled.
+    private func beginStreaming(token: Int) throws {
+        try ensureCurrent(token)
+        generationPhase = .streaming
+    }
+
+    func send(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let generation = beginGeneration() else { return }
+        // Claim the stream synchronously: the claim must be taken
+        // before the first await, or two quick sends both start from
+        // the same session snapshot and share draftReply / generation state.
+        generationTask = Task { [weak self] in
+            await self?.sendAsync(trimmed, token: generation.token, lease: generation.lease)
+        }
+    }
+
+    private struct PendingReplySaveError: Error {
+        let underlying: Error
+    }
+
+    private func clearPendingReply(for sessionID: String, ifMatching id: UUID) {
+        if pendingUnsavedReplies[sessionID]?.id == id {
+            pendingUnsavedReplies[sessionID] = nil
+        }
+    }
+
+    /// Reapply an in-memory pending reply after reloading a session from disk,
+    /// so reconciliation never hides a reply whose save previously failed.
+    private func restoringPendingReply(into session: Session) -> Session {
+        guard let pending = pendingUnsavedReplies[session.id] else { return session }
+        if session.messages.contains(where: { $0.id == pending.id }) {
+            // A save whose return was lost/ignored already persisted it.
+            pendingUnsavedReplies[session.id] = nil
+            return session
+        }
+        var restored = session
+        var message = pending
+        message.position = restored.nextEvent
+        restored.messages.append(message)
+        restored.nextEvent += 1
+        return restored
+    }
+
+    private func setupWasInvalidated(token: Int, lease: SessionWriteLease) -> Bool {
+        Task.isCancelled || activeGeneration != token || !lease.isValid
+    }
+
+    /// A write from a stopped setup may already have succeeded just before
+    /// Stop. If no newer generation is running, reload the displayed session
+    /// so the on-disk transcript and sidebar agree with what is shown.
+    private func reconcileStoredSessionIfIdle(sessionID: String? = nil) async {
+        guard activeGeneration == nil, !isStreaming, !isDeletingSession else { return }
+        let epoch = sessionEpoch
+        guard let id = sessionID ?? current?.id, current?.id == id else { return }
+        guard let fresh = try? await store.load(id: id) else { return }
+        guard activeGeneration == nil, !isStreaming, !isDeletingSession,
+              epoch == sessionEpoch, current?.id == id else { return }
+        current = restoringPendingReply(into: fresh)
+        await refreshSessions()
+    }
+
+    /// A newly created session belongs entirely to the generation that created
+    /// it until setup finishes. If setup is cancelled, discard it instead of
+    /// leaving an orphan session, unless the user has already opened it.
+    private func discardCreatedSessionIfUnused(_ id: String) async {
+        if current?.id == id {
+            let epoch = sessionEpoch
+            guard activeGeneration == nil, !isStreaming, !isDeletingSession,
+                  let fresh = try? await store.load(id: id),
+                  activeGeneration == nil, !isStreaming, !isDeletingSession,
+                  epoch == sessionEpoch, current?.id == id
+            else { return }
+            current = restoringPendingReply(into: fresh)
+            await refreshSessions()
+            return
+        }
         do {
-            var session: Session
-            if let current {
-                // Reload so a session deleted since the snapshot is not
-                // resurrected by the append.
-                session = try await store.load(id: current.id)
-                // A previous reply may only exist in memory if its save
-                // failed. Retry persisting it before sending anything new.
-                if let pending = pendingUnsavedReply, pending.sessionID == session.id {
-                    var retry = session
-                    retry.messages.append(ChatMessage(
-                        position: retry.nextEvent, role: .assistant,
-                        content: pending.content, state: pending.state
-                    ))
-                    retry.nextEvent += 1
+            try await store.delete(id: id)
+            await refreshSessions()
+        } catch {
+            // Already gone; nothing to reconcile.
+        }
+    }
+
+    /// Load a session and persist any pending failed-save reply first. Store
+    /// conflicts retry from the latest snapshot, so a stopped predecessor's
+    /// late write can neither make the newer action fail nor duplicate the
+    /// pending reply.
+    private func loadSessionPersistingPending(
+        sessionID: String, token: Int, lease: SessionWriteLease
+    ) async throws -> Session {
+        while true {
+            try ensureCurrent(token)
+            var session = try await store.load(id: sessionID)
+            if setupWasInvalidated(token: token, lease: lease) {
+                throw CancellationError()
+            }
+            if let pending = pendingUnsavedReplies[sessionID] {
+                if session.messages.contains(where: { $0.id == pending.id }) {
+                    clearPendingReply(for: sessionID, ifMatching: pending.id)
+                } else {
                     do {
-                        try await store.save(retry)
-                        pendingUnsavedReply = nil
-                        session = retry
+                        session = try await store.appendMessage(
+                            pending, to: session, lease: lease
+                        )
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch SessionStoreError.conflict {
+                        if setupWasInvalidated(token: token, lease: lease) {
+                            throw CancellationError()
+                        }
+                        continue
                     } catch {
-                        isStreaming = false
-                        statusMessage = "Previous reply could not be saved: \(error.localizedDescription)"
-                        return
+                        throw PendingReplySaveError(underlying: error)
+                    }
+                    clearPendingReply(for: sessionID, ifMatching: pending.id)
+                    if setupWasInvalidated(token: token, lease: lease) {
+                        throw CancellationError()
                     }
                 }
-            } else {
-                session = try await store.create(
-                    title: "New session",
-                    model: selectedModel.isEmpty ? nil : selectedModel
+            }
+            try ensureCurrent(token)
+            return session
+        }
+    }
+
+    private func appendUserMessageWithRetry(
+        to session: Session, content: String, token: Int, lease: SessionWriteLease
+    ) async throws -> Session {
+        var snapshot = session
+        while true {
+            try ensureCurrent(token)
+            do {
+                let updated = try await store.appendUserMessage(
+                    to: snapshot, content: content, lease: lease
+                )
+                if setupWasInvalidated(token: token, lease: lease) {
+                    throw CancellationError()
+                }
+                return updated
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch SessionStoreError.conflict {
+                if setupWasInvalidated(token: token, lease: lease) {
+                    throw CancellationError()
+                }
+                snapshot = try await loadSessionPersistingPending(
+                    sessionID: snapshot.id, token: token, lease: lease
                 )
             }
-            session = try await store.appendUserMessage(to: session, content: text)
+        }
+    }
+
+    private func createSessionAndAppendUserMessage(
+        text: String, token: Int, lease: SessionWriteLease
+    ) async throws -> Session {
+        try ensureCurrent(token)
+        let created = try await store.create(
+            title: "New session",
+            model: selectedModel.isEmpty ? nil : selectedModel,
+            lease: lease
+        )
+        if setupWasInvalidated(token: token, lease: lease) {
+            await discardCreatedSessionIfUnused(created.id)
+            throw CancellationError()
+        }
+        var snapshot = created
+        while true {
+            try ensureCurrent(token)
+            do {
+                let updated = try await store.appendUserMessage(
+                    to: snapshot, content: text, lease: lease
+                )
+                if setupWasInvalidated(token: token, lease: lease) {
+                    await discardCreatedSessionIfUnused(created.id)
+                    throw CancellationError()
+                }
+                return updated
+            } catch is CancellationError {
+                await discardCreatedSessionIfUnused(created.id)
+                throw CancellationError()
+            } catch SessionStoreError.conflict {
+                if setupWasInvalidated(token: token, lease: lease) {
+                    await discardCreatedSessionIfUnused(created.id)
+                    throw CancellationError()
+                }
+                do {
+                    snapshot = try await store.load(id: created.id)
+                } catch {
+                    await discardCreatedSessionIfUnused(created.id)
+                    throw error
+                }
+            } catch {
+                await discardCreatedSessionIfUnused(created.id)
+                throw error
+            }
+        }
+    }
+
+    private func sendAsync(
+        _ text: String, token: Int, lease: SessionWriteLease
+    ) async {
+        do {
+            try ensureCurrent(token)
+            var session: Session
+            if let current {
+                session = try await loadSessionPersistingPending(
+                    sessionID: current.id, token: token, lease: lease
+                )
+                session = try await appendUserMessageWithRetry(
+                    to: session, content: text, token: token, lease: lease
+                )
+            } else {
+                session = try await createSessionAndAppendUserMessage(
+                    text: text, token: token, lease: lease
+                )
+            }
+            try ensureCurrent(token)
             current = session
             await refreshSessions()
+            try ensureCurrent(token)
 
             let model = selectedModel.isEmpty ? (session.model ?? "") : selectedModel
             guard !model.isEmpty else {
-                statusMessage = "Pick a model first."
-                isStreaming = false
+                if activeGeneration == token {
+                    statusMessage = "Pick a model first."
+                    finishGeneration(token: token)
+                }
+                return
+            }
+            session.model = model
+            // Ordinary sends send the full visible conversation minus
+            // discarded failed/interrupted attempts: every user prompt and
+            // only complete assistant replies.
+            let context = ChatContext.messages(for: session.messages)
+            draftReply = ""
+            statusMessage = "streaming…"
+            try beginStreaming(token: token)
+            await streamReply(
+                session: session, model: model, context: context,
+                token: token, lease: lease
+            )
+        } catch is CancellationError {
+            // Stop during setup invalidated the token synchronously; if the
+            // token is still current, finalize here.
+            if activeGeneration == token {
+                draftReply = ""
+                statusMessage = "stopped"
+                finishGeneration(token: token)
+            }
+            // A setup write that reached disk before Stop still belongs in
+            // the displayed transcript while no newer action has taken over.
+            await reconcileStoredSessionIfIdle()
+        } catch let pendingError as PendingReplySaveError {
+            let wasCurrent = activeGeneration == token
+            finishGeneration(token: token)
+            if wasCurrent {
+                statusMessage = "Previous reply could not be saved: \(pendingError.underlying.localizedDescription)"
+            }
+        } catch {
+            let wasCurrent = activeGeneration == token
+            finishGeneration(token: token)
+            if wasCurrent {
+                statusMessage = "Could not save message: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Whether the latest message is a failed or interrupted assistant
+    /// reply that can be retried.
+    var canRetryLastReply: Bool {
+        guard !isStreaming, let current else { return false }
+        return ChatContext.retryMessages(for: current.messages) != nil
+    }
+
+    /// Retry the latest failed or interrupted attempt: start a new
+    /// generation from the original prompt, without duplicating the
+    /// user message and without the failed or partial reply in the
+    /// model context. The earlier attempt stays in the transcript.
+    func retryLastReply() {
+        guard let current,
+              ChatContext.retryMessages(for: current.messages) != nil,
+              let generation = beginGeneration() else { return }
+        // Claim the stream synchronously, exactly like send(): a
+        // second rapid tap must not start a second generation.
+        generationTask = Task { [weak self] in
+            await self?.retryAsync(
+                sessionID: current.id,
+                token: generation.token,
+                lease: generation.lease
+            )
+        }
+    }
+
+    private func retryAsync(
+        sessionID: String, token: Int, lease: SessionWriteLease
+    ) async {
+        do {
+            var session = try await loadSessionPersistingPending(
+                sessionID: sessionID, token: token, lease: lease
+            )
+            // Reflect a reconciled transcript (a pending save or a stopped
+            // setup write that reached disk) before streaming starts.
+            if current?.id == sessionID {
+                current = session
+            }
+            guard let context = ChatContext.retryMessages(for: session.messages) else {
+                finishGeneration(token: token)
+                await refreshSessions()
+                return
+            }
+            let model = selectedModel.isEmpty ? (session.model ?? "") : selectedModel
+            guard !model.isEmpty else {
+                if activeGeneration == token {
+                    statusMessage = "Pick a model first."
+                    finishGeneration(token: token)
+                }
+                await refreshSessions()
                 return
             }
             session.model = model
             draftReply = ""
             statusMessage = "streaming…"
-            streamTask = Task { [weak self] in
-                await self?.streamReply(session: session, model: model)
+            try beginStreaming(token: token)
+            await streamReply(
+                session: session, model: model, context: context,
+                token: token, lease: lease
+            )
+        } catch is CancellationError {
+            if activeGeneration == token {
+                draftReply = ""
+                statusMessage = "stopped"
+                finishGeneration(token: token)
+            }
+            await reconcileStoredSessionIfIdle(sessionID: sessionID)
+        } catch let pendingError as PendingReplySaveError {
+            let wasCurrent = activeGeneration == token
+            finishGeneration(token: token)
+            if wasCurrent {
+                statusMessage = "Previous reply could not be saved: \(pendingError.underlying.localizedDescription)"
             }
         } catch {
-            isStreaming = false
-            statusMessage = "Could not save message: \(error.localizedDescription)"
+            let wasCurrent = activeGeneration == token
+            finishGeneration(token: token)
+            if wasCurrent {
+                statusMessage = "Could not save message: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -239,38 +649,49 @@ final class ChatViewModel: ObservableObject {
     /// visible in the transcript in memory and surface the error instead
     /// of silently dropping the generated answer.
     private func saveAssistantMessage(
-        to session: Session, content: String, state: MessageState
+        to session: Session, content: String, state: MessageState,
+        lease: SessionWriteLease
     ) async -> Bool {
+        let message = ChatMessage(
+            position: session.nextEvent,
+            role: .assistant,
+            content: content,
+            state: state
+        )
         do {
-            _ = try await store.appendAssistantMessage(
-                to: session, content: content, state: state
-            )
-            if pendingUnsavedReply?.sessionID == session.id {
-                pendingUnsavedReply = nil
-            }
+            _ = try await store.appendMessage(message, to: session, lease: lease)
+            pendingUnsavedReplies[session.id] = nil
             return true
         } catch {
-            pendingUnsavedReply = (session.id, content, state)
+            pendingUnsavedReplies[session.id] = message
             statusMessage = "Reply could not be saved: \(error.localizedDescription)"
             if current?.id == session.id {
                 var updated = current!
-                updated.messages.append(ChatMessage(
-                    position: updated.nextEvent, role: .assistant,
-                    content: content, state: state
-                ))
-                updated.nextEvent += 1
-                current = updated
+                if !updated.messages.contains(where: { $0.id == message.id }) {
+                    var shown = message
+                    shown.position = updated.nextEvent
+                    updated.messages.append(shown)
+                    updated.nextEvent += 1
+                    current = updated
+                }
             }
             return false
         }
     }
 
-    private func streamReply(session: Session, model: String) async {
+    private func streamReply(
+        session: Session, model: String, context: [ChatMessage], token: Int,
+        lease: SessionWriteLease
+    ) async {
         var saveFailed = false
         do {
+            // `context` excludes discarded failed/interrupted attempts and,
+            // for a retry, ends at the original prompt without duplicating
+            // the user message. The session transcript itself keeps every
+            // attempt visible and is what gets saved.
             let result = try await client.streamChat(
                 model: model,
-                messages: session.messages
+                messages: context
             ) { token in
                 await MainActor.run { [weak self] in
                     self?.draftReply += token
@@ -280,54 +701,86 @@ final class ChatViewModel: ObservableObject {
             let finalText = draftReply
             if result.malformed > 0 {
                 saveFailed = !(await saveAssistantMessage(
-                    to: session, content: finalText, state: .failed
+                    to: session, content: finalText, state: .failed, lease: lease
                 ))
                 if !saveFailed {
                     statusMessage = "stream contained \(result.malformed) malformed line(s)"
                 }
             } else {
                 saveFailed = !(await saveAssistantMessage(
-                    to: session, content: finalText, state: .complete
+                    to: session, content: finalText, state: .complete, lease: lease
                 ))
                 if !saveFailed { statusMessage = "done" }
             }
         } catch is CancellationError {
             saveFailed = !(await saveAssistantMessage(
-                to: session, content: draftReply, state: .interrupted
+                to: session, content: draftReply, state: .interrupted, lease: lease
             ))
             if !saveFailed { statusMessage = "stopped" }
         } catch let serverError as ModelServerError {
             if case .incomplete = serverError {
                 saveFailed = !(await saveAssistantMessage(
-                    to: session, content: draftReply, state: .interrupted
+                    to: session, content: draftReply, state: .interrupted, lease: lease
                 ))
                 if !saveFailed {
                     statusMessage = "stream ended without completion record"
                 }
             } else {
                 saveFailed = !(await saveAssistantMessage(
-                    to: session, content: draftReply, state: .failed
+                    to: session, content: draftReply, state: .failed, lease: lease
                 ))
                 if !saveFailed { statusMessage = serverError.localizedDescription }
             }
         } catch {
             saveFailed = !(await saveAssistantMessage(
-                to: session, content: draftReply, state: .failed
+                to: session, content: draftReply, state: .failed, lease: lease
             ))
             if !saveFailed { statusMessage = error.localizedDescription }
         }
-        draftReply = ""
-        isStreaming = false
-        streamTask = nil
-        await refreshSessions()
-        // Only reload from disk when the save succeeded; on failure the
-        // reply is kept in `current` in memory (see saveAssistantMessage).
+        // Reload before releasing the claim: while this generation still
+        // holds the claim, no session switch or new generation can happen,
+        // so this reload cannot replace a newly opened session. Keep the
+        // streamed draft visible until the fresh transcript replaces it, so
+        // completion does not briefly flash an empty streaming row.
         if !saveFailed, let fresh = try? await store.load(id: session.id) {
-            current = fresh
+            if activeGeneration == token, current?.id == session.id {
+                current = restoringPendingReply(into: fresh)
+            }
         }
+        guard activeGeneration == token else { return }
+        draftReply = ""
+        finishGeneration(token: token)
+        // Sidebar refresh runs after the claim is released so a long refresh
+        // does not block the next action. Its epoch guard keeps this stale
+        // refresh from overwriting a newer refresh's session list.
+        await refreshSessions()
     }
 
+    /// Stop the active generation at any phase.
+    ///
+    /// Before streaming starts there is no partial reply to save, so setup
+    /// is invalidated and released synchronously: Stop works even
+    /// immediately after Send/Retry or while setup is suspended on a store
+    /// call. During streaming the task is cancelled so the partial reply is
+    /// saved as interrupted before the claim is released.
     func stop() {
-        streamTask?.cancel()
+        if activeGeneration != nil, generationPhase == .setup {
+            let task = generationTask
+            // Invalidate before releasing the claim: any setup write that
+            // has not yet reached the store must be rejected, even if a
+            // newer action starts immediately.
+            activeWriteLease?.invalidate()
+            activeWriteLease = nil
+            activeGeneration = nil
+            generationPhase = .idle
+            generationTask = nil
+            draftReply = ""
+            statusMessage = "stopped"
+            isStreaming = false
+            generationClaim.release()
+            task?.cancel()
+        } else {
+            generationTask?.cancel()
+        }
     }
 }

@@ -101,4 +101,64 @@ struct SessionStoreTests {
             } catch { /* expected */ }
         }
     }
+
+    @Test func staleSnapshotAppendRejected() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        let session = try await store.create(title: "Conflict")
+        _ = try await store.appendUserMessage(to: session, content: "first")
+        do {
+            _ = try await store.appendUserMessage(to: session, content: "stale")
+            Issue.record("expected stale append to conflict")
+        } catch let error as SessionStoreError {
+            guard case .conflict = error else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+        }
+        let loaded = try await store.load(id: session.id)
+        #expect(loaded.messages.map(\.content) == ["first"])
+
+        // A stale rename snapshot must not overwrite a newer append either.
+        do {
+            _ = try await store.rename(session, title: "Stale title")
+            Issue.record("expected stale rename to conflict")
+        } catch let error as SessionStoreError {
+            guard case .conflict = error else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+        }
+        let afterRenameAttempt = try await store.load(id: session.id)
+        #expect(afterRenameAttempt.title == "Conflict")
+        #expect(afterRenameAttempt.messages.map(\.content) == ["first"])
+    }
+
+    @Test func invalidatedLeaseRejectsWrites() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        let lease = SessionWriteLease()
+        let session = try await store.create(title: "Leased", model: nil, lease: lease)
+        let updated = try await store.appendUserMessage(
+            to: session, content: "kept", lease: lease
+        )
+        lease.invalidate()
+        do {
+            _ = try await store.appendUserMessage(
+                to: updated, content: "rejected", lease: lease
+            )
+            Issue.record("expected cancelled append to throw")
+        } catch is CancellationError {
+            // expected
+        }
+        do {
+            _ = try await store.create(title: "Orphan", model: nil, lease: lease)
+            Issue.record("expected cancelled create to throw")
+        } catch is CancellationError {
+            // expected
+        }
+        let loaded = try await store.load(id: session.id)
+        #expect(loaded.messages.map(\.content) == ["kept"])
+        #expect(try await store.listSessions().count == 1)
+    }
 }

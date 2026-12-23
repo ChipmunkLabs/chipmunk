@@ -9,9 +9,8 @@ import Testing
 // never silently promoted to complete.
 //
 // Note on scope: the decision of which state to save (complete vs interrupted
-// vs failed) lives in ChatViewModel.streamReply, which has no test target in
-// this package (only ChipmunkCoreTests exists). These tests therefore verify
-// the store's persistence contract, not the ViewModel's mapping.
+// vs failed) lives in ChatViewModel.streamReply and is covered by
+// ChipmunkAppTests. These tests verify the store's persistence contract.
 
 struct SessionStoreStateTests {
     private func makeStore() -> (SessionStore, URL) {
