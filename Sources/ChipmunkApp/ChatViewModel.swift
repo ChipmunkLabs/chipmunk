@@ -15,6 +15,9 @@ final class ChatViewModel: ObservableObject {
     @Published var connection: ConnectionState = .checking
     @Published var isStreaming = false
     @Published var draftReply = ""
+    /// Composer text. Owned by the view model so Stop during setup can put
+    /// a Send prompt back when its user-message write never reached disk.
+    @Published var draftPrompt = ""
     @Published var statusMessage = ""
 
     @Published var showRenameAlert = false
@@ -65,6 +68,15 @@ final class ChatViewModel: ObservableObject {
     /// (including its ID) is kept so concurrent retry attempts can detect
     /// that it was already persisted instead of appending a duplicate.
     private var pendingUnsavedReplies: [String: ChatMessage] = [:]
+    /// Prompt being sent by the active generation (nil for Retry), and
+    /// whether that user-message write has been observed to succeed.
+    private var activeSendPrompt: String?
+    private var activeSendPromptPersisted = false
+    /// A prompt restored into `draftPrompt` by a setup Stop. If the stopped
+    /// write turns out to have reached disk, retract only this untouched
+    /// restored text so the prompt is not duplicated in the transcript and
+    /// composer.
+    private var restoredDraftPrompt: (token: Int, text: String)?
 
     init(
         store: any SessionStoring = SessionStore(directory: SessionStore.defaultDirectory),
@@ -260,7 +272,9 @@ final class ChatViewModel: ObservableObject {
 
     /// Claim a generation synchronously and return its token and write
     /// lease. Only one send or retry can hold the claim at a time.
-    private func beginGeneration() -> (token: Int, lease: SessionWriteLease)? {
+    private func beginGeneration(
+        prompt: String? = nil
+    ) -> (token: Int, lease: SessionWriteLease)? {
         guard !isDeletingSession, generationClaim.claim() else { return nil }
         sessionEpoch += 1
         generationCounter += 1
@@ -269,6 +283,8 @@ final class ChatViewModel: ObservableObject {
         activeGeneration = token
         activeWriteLease = lease
         generationPhase = .setup
+        activeSendPrompt = prompt
+        activeSendPromptPersisted = prompt == nil
         draftReply = ""
         isStreaming = true
         return (token, lease)
@@ -281,9 +297,38 @@ final class ChatViewModel: ObservableObject {
         activeGeneration = nil
         activeWriteLease = nil
         generationPhase = .idle
+        activeSendPrompt = nil
+        activeSendPromptPersisted = false
         generationTask = nil
         isStreaming = false
         generationClaim.release()
+    }
+
+    /// Record that a generation's user-message write returned successfully
+    /// from the store. If Stop already restored that prompt into the
+    /// composer while the write was in flight, withdraw the restored draft
+    /// when the untouched text is still there.
+    private func noteUserMessagePersisted(token: Int) {
+        if activeGeneration == token {
+            activeSendPromptPersisted = true
+        }
+        guard let restored = restoredDraftPrompt, restored.token == token else {
+            return
+        }
+        restoredDraftPrompt = nil
+        if draftPrompt == restored.text {
+            draftPrompt = ""
+        }
+    }
+
+    /// Put a stopped Send prompt back into the composer without overwriting
+    /// a draft the user already has there. The restored text is tracked so
+    /// a late successful write can withdraw it instead of duplicating the
+    /// prompt.
+    private func restoreDraftPrompt(_ text: String, token: Int) {
+        guard draftPrompt.isEmpty else { return }
+        draftPrompt = text
+        restoredDraftPrompt = (token, text)
     }
 
     /// Setup continuations call this after every await: if Stop invalidated
@@ -300,15 +345,26 @@ final class ChatViewModel: ObservableObject {
         generationPhase = .streaming
     }
 
-    func send(_ text: String) {
+    @discardableResult
+    func send(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let generation = beginGeneration() else { return }
+        guard !trimmed.isEmpty, let generation = beginGeneration(prompt: trimmed) else {
+            return false
+        }
         // Claim the stream synchronously: the claim must be taken
         // before the first await, or two quick sends both start from
         // the same session snapshot and share draftReply / generation state.
         generationTask = Task { [weak self] in
             await self?.sendAsync(trimmed, token: generation.token, lease: generation.lease)
         }
+        return true
+    }
+
+    /// Send the composer's current text and clear it, matching the UI flow.
+    func sendDraft() {
+        let text = draftPrompt
+        guard send(text) else { return }
+        draftPrompt = ""
     }
 
     private struct PendingReplySaveError: Error {
@@ -431,6 +487,10 @@ final class ChatViewModel: ObservableObject {
                 let updated = try await store.appendUserMessage(
                     to: snapshot, content: content, lease: lease
                 )
+                // The store returned a saved snapshot: the user message is
+                // on disk even if Stop invalidated the lease while the call
+                // was returning, so retract any restored composer draft.
+                noteUserMessagePersisted(token: token)
                 if setupWasInvalidated(token: token, lease: lease) {
                     throw CancellationError()
                 }
@@ -472,6 +532,10 @@ final class ChatViewModel: ObservableObject {
                     await discardCreatedSessionIfUnused(created.id)
                     throw CancellationError()
                 }
+                // Only mark the prompt persisted once the new session will
+                // be kept; a cancelled setup discards it as an orphan and
+                // leaves the restored composer prompt intact.
+                noteUserMessagePersisted(token: token)
                 return updated
             } catch is CancellationError {
                 await discardCreatedSessionIfUnused(created.id)
@@ -577,7 +641,7 @@ final class ChatViewModel: ObservableObject {
     func retryLastReply() {
         guard let current,
               ChatContext.retryMessages(for: current.messages) != nil,
-              let generation = beginGeneration() else { return }
+              let generation = beginGeneration(prompt: nil) else { return }
         // Claim the stream synchronously, exactly like send(): a
         // second rapid tap must not start a second generation.
         generationTask = Task { [weak self] in
@@ -765,6 +829,7 @@ final class ChatViewModel: ObservableObject {
     /// saved as interrupted before the claim is released.
     func stop() {
         if activeGeneration != nil, generationPhase == .setup {
+            let token = activeGeneration!
             let task = generationTask
             // Invalidate before releasing the claim: any setup write that
             // has not yet reached the store must be rejected, even if a
@@ -777,6 +842,14 @@ final class ChatViewModel: ObservableObject {
             draftReply = ""
             statusMessage = "stopped"
             isStreaming = false
+            // If Send's user-message write has not been observed on disk,
+            // keep the prompt in the composer. A write that still returns
+            // successfully later will retract this restored draft.
+            if let prompt = activeSendPrompt, !activeSendPromptPersisted {
+                restoreDraftPrompt(prompt, token: token)
+            }
+            activeSendPrompt = nil
+            activeSendPromptPersisted = false
             generationClaim.release()
             task?.cancel()
         } else {

@@ -9,7 +9,6 @@ import ChipmunkCore
 ///   - Connection state is always visible in the sidebar footer.
 struct ContentView: View {
     @ObservedObject var viewModel: ChatViewModel
-    @State private var input = ""
     @State private var selection: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// Whether the transcript should follow new streaming output. Driven
@@ -317,20 +316,22 @@ struct ContentView: View {
                 .disabled(true)
                 .help("Attachments coming soon")
 
-                TextField("Ask something… (Enter to send)", text: $input, axis: .vertical)
+                TextField(
+                    "Ask something… (Enter to send)",
+                    text: $viewModel.draftPrompt,
+                    axis: .vertical
+                )
                     .textFieldStyle(.roundedBorder)
                     .disabled(viewModel.isStreaming)
                     .onSubmit {
-                        viewModel.send(input)
-                        input = ""
+                        viewModel.sendDraft()
                     }
 
                 if viewModel.isStreaming {
                     Button("Stop") { viewModel.stop() }
                 } else {
                     Button("Send") {
-                        viewModel.send(input)
-                        input = ""
+                        viewModel.sendDraft()
                     }
                     .buttonStyle(.borderedProminent)
                 }

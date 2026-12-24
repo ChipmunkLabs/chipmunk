@@ -881,6 +881,140 @@ struct ChatViewModelOrchestrationTests {
         ])
     }
 
+    @Test func stopImmediatelyAfterSendRestoresComposerPrompt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        // Stop before the setup task has run: the prompt never reaches a
+        // session, so it must return to the composer instead of vanishing.
+        viewModel.draftPrompt = "abandoned prompt"
+        viewModel.sendDraft()
+        #expect(viewModel.draftPrompt.isEmpty)
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(viewModel.draftPrompt == "abandoned prompt")
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(fx.stub.requestCount == 0)
+        let sessions = try await fx.store.listSessions()
+        #expect(sessions.isEmpty)
+    }
+
+    @Test func stopBeforeUserMessageWriteRestoresComposerPrompt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer after resend"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Send", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseBeforeNext("appendUserMessage")
+
+        viewModel.draftPrompt = "restored prompt"
+        viewModel.sendDraft()
+        #expect(viewModel.draftPrompt.isEmpty)
+        try await waitUntilAsync("setup pauses before user write") {
+            await fx.gatedStore.pausedOperation == "appendUserMessage"
+        }
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(viewModel.draftPrompt == "restored prompt")
+
+        // Resume the abandoned setup: its user-message write is rejected
+        // and the prompt remains only in the composer.
+        let finishedBefore = await fx.gatedStore.finishedAppendUserMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale write returns") {
+            await fx.gatedStore.finishedAppendUserMessages > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let disk = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(disk).isEmpty)
+        #expect(transcript(viewModel).isEmpty)
+        #expect(viewModel.draftPrompt == "restored prompt")
+
+        // Sending the restored draft persists and streams it once.
+        viewModel.sendDraft()
+        try await waitUntil("restored prompt sent") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:restored prompt:complete",
+            "assistant:answer after resend:complete",
+        ])
+        #expect(viewModel.draftPrompt.isEmpty)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:restored prompt"])
+    }
+
+    @Test func stopAfterUserMessageWriteWithdrawsRestoredComposerPrompt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Send", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseAfterNext("appendUserMessage")
+
+        viewModel.draftPrompt = "persisted prompt"
+        viewModel.sendDraft()
+        #expect(viewModel.draftPrompt.isEmpty)
+        try await waitUntilAsync("user write pauses after reaching disk") {
+            await fx.gatedStore.pausedOperation == "appendUserMessage"
+        }
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+
+        // When the write returns after Stop, the prompt is already on disk:
+        // withdraw the provisionally restored draft and reconcile the
+        // transcript without duplicating the user message.
+        let finishedBefore = await fx.gatedStore.finishedAppendUserMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale write returns") {
+            await fx.gatedStore.finishedAppendUserMessages > finishedBefore
+        }
+        try await waitUntilAsync("stopped write reconciled and draft withdrawn") {
+            viewModel.draftPrompt.isEmpty
+                && viewModel.current?.messages.count == 1
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let disk = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(disk) == ["user:persisted prompt:complete"])
+        #expect(transcript(viewModel) == ["user:persisted prompt:complete"])
+        #expect(viewModel.draftPrompt.isEmpty)
+        #expect(fx.stub.requestCount == 0)
+
+        // A fresh prompt follows the persisted prompt exactly once in the
+        // model context; the stopped prompt is neither lost nor duplicated.
+        viewModel.draftPrompt = "fresh prompt"
+        viewModel.sendDraft()
+        try await waitUntil("fresh send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:persisted prompt:complete",
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ])
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == [
+            "user:persisted prompt",
+            "user:fresh prompt",
+        ])
+    }
+
     @Test func stopDuringSendSetupCancelsBeforeStreaming() async throws {
         let fx = OrchestrationFixture(responses: [
             ScriptedResponse(body: SSE.complete(["fresh answer"])),
