@@ -56,15 +56,29 @@ private enum MathTypesetting {
         return font(size: bodyFontSize) != nil
     }()
 
+    private static let renderableCache: NSCache<NSString, NSNumber> = {
+        let cache = NSCache<NSString, NSNumber>()
+        cache.countLimit = 256
+        cache.totalCostLimit = 2 * 1024 * 1024
+        return cache
+    }()
+
     static func canRender(_ source: String) -> Bool {
         _ = configureLayout
         guard hasMathFont,
               !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return false
         }
+        let key = source as NSString
+        if let cached = renderableCache.object(forKey: key) {
+            return cached.boolValue
+        }
         var error: NSError?
         let mathList = MTMathListBuilder.build(fromString: source, error: &error)
-        return error == nil && mathList != nil
+        let renderable = error == nil && mathList != nil
+        renderableCache.setObject(NSNumber(value: renderable), forKey: key,
+                                  cost: source.utf8.count + 64)
+        return renderable
     }
 }
 

@@ -231,6 +231,62 @@ struct MarkdownTests {
         #expect(aligned == [.displayMath(source: "\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}")])
     }
 
+    @Test func unclosedDisplayMathStaysLiteralWhileStreaming() {
+        // An opening `$$` with no closing delimiter yet must not turn into
+        // an empty or half-parsed math block: the raw delimiters and TeX
+        // remain visible and readable.
+        let justDelimiter = MarkdownParser.parse("$$")
+        #expect(justDelimiter == [.paragraph(runs: [MarkdownRun(text: "$$")])])
+
+        let partial = MarkdownParser.parse("Before.\n\n$$\nx^2 + y^2")
+        #expect(partial == [
+            .paragraph(runs: [MarkdownRun(text: "Before.")]),
+            .paragraph(runs: [MarkdownRun(text: "$$\nx^2 + y^2")]),
+        ])
+
+        // Once the closing delimiter arrives, the same text becomes display math.
+        let closed = MarkdownParser.parse("Before.\n\n$$\nx^2 + y^2\n$$")
+        #expect(closed == [
+            .paragraph(runs: [MarkdownRun(text: "Before.")]),
+            .displayMath(source: "x^2 + y^2"),
+        ])
+    }
+
+    @Test func streamingPrefixesRemainReadableAndNeverTrap() {
+        let sample = #"""
+        ### Title
+
+        **Bold** and *italic* with `code` and $x^2$.
+
+        $$
+        \frac{a}{b}
+        $$
+
+        - item one
+        - item two
+
+        ```swift
+        let x = 1
+        ```
+        """#
+        // Every prefix a token stream can produce parses without trapping.
+        let characters = Array(sample)
+        for length in 0...characters.count {
+            let prefix = String(characters[0..<length])
+            let blocks = MarkdownParser.parse(prefix)
+            // No non-blank prefix may silently vanish into no blocks.
+            if !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                #expect(!blocks.isEmpty, "prefix of length \(length) produced no blocks")
+            }
+        }
+
+        // Incomplete inline markers stay literal until their closer arrives.
+        #expect(MarkdownParser.parse("**bold") == [.paragraph(runs: [MarkdownRun(text: "**bold")])])
+        #expect(MarkdownParser.parse("*italic") == [.paragraph(runs: [MarkdownRun(text: "*italic")])])
+        #expect(MarkdownParser.parse("`code") == [.paragraph(runs: [MarkdownRun(text: "`code")])])
+        #expect(MarkdownParser.parse("$x^2") == [.paragraph(runs: [MarkdownRun(text: "$x^2")])])
+    }
+
     @Test func trailingTextAfterClosingDisplayMathStaysVisible() {
         // Single-line `$$...$$` with trailing text: the math block keeps
         // only the TeX, and the text after the closing `$$` becomes its
@@ -332,6 +388,35 @@ struct MarkdownTests {
             return
         }
         #expect(level == 3)
+    }
+
+    @Test func interruptedAndFailedMarkdownPersistRawText() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        let session = try await store.create(title: "Partial markdown", model: "Test")
+        let interrupted = "### Partial\n\n**bold** and $x^2$\n\n$$\n\\frac{a}{b}"
+        let failed = "> quote with **bold**\n\n- item $y$"
+        var updated = try await store.appendAssistantMessage(
+            to: session, content: interrupted, state: .interrupted
+        )
+        updated = try await store.appendAssistantMessage(
+            to: updated, content: failed, state: .failed
+        )
+
+        // A fresh store simulates an app relaunch after stop/failure.
+        let reopened = SessionStore(directory: dir)
+        let loaded = try await reopened.load(id: session.id)
+        #expect(loaded.messages.count == 2)
+        #expect(loaded.messages[0].state == .interrupted)
+        #expect(loaded.messages[0].content == interrupted)
+        #expect(loaded.messages[1].state == .failed)
+        #expect(loaded.messages[1].content == failed)
+
+        // Stored raw text still parses into the intended blocks on relaunch,
+        // including literal raw text for the unclosed trailing display math.
+        let blocks = MarkdownParser.parse(loaded.messages[0].content)
+        #expect(blocks.contains(.heading(level: 3, runs: [MarkdownRun(text: "Partial")])))
+        #expect(blocks.contains(.paragraph(runs: [MarkdownRun(text: "$$\n\\frac{a}{b}")])))
     }
 
     @Test func olderSessionFileWithMarkdownStillOpens() async throws {

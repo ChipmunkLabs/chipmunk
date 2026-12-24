@@ -1,20 +1,18 @@
 import SwiftUI
+import Foundation
 import AppKit
 import ChipmunkCore
 
-/// Renders a stored assistant reply as Markdown: headings, bold, lists,
-/// quotes, code blocks, and typeset `$...$` / `$$...$$` math. The
-/// stored message text is never modified — this view only formats what
-/// is already saved.
-///
-/// Streaming drafts are deliberately not rendered through here; the
-/// in-flight reply stays plain text (see `StreamingRow`) and becomes
-/// Markdown only once it is complete and stored.
-struct MarkdownView: View {
+/// Renders an assistant reply as Markdown: headings, bold, lists,
+/// quotes, code blocks, and typeset `$...$` / `$$...$$` math. Used for
+/// completed, interrupted, failed, and in-flight replies; the stored
+/// message text is never modified — this view only formats what is
+/// already present.
+struct MarkdownView: View, Equatable {
     let content: String
 
     var body: some View {
-        let blocks = MarkdownParser.parse(content)
+        let blocks = MarkdownParseCache.blocks(for: content)
         if blocks.isEmpty {
             Text(content)
         } else {
@@ -218,6 +216,39 @@ struct MarkdownView: View {
         }
         let kind: Kind
         let metrics: InlineFlowMetrics
+    }
+}
+
+/// Bounded cache of parsed blocks keyed by raw reply text. Streaming
+/// updates and SwiftUI re-renders otherwise reparse the same Markdown
+/// (including every earlier completed row) on each token.
+private final class ParsedMarkdownBox {
+    let blocks: [MarkdownBlock]
+
+    init(_ blocks: [MarkdownBlock]) {
+        self.blocks = blocks
+    }
+}
+
+private enum MarkdownParseCache {
+    private static let cache: NSCache<NSString, ParsedMarkdownBox> = {
+        let cache = NSCache<NSString, ParsedMarkdownBox>()
+        cache.countLimit = 128
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+
+    static func blocks(for content: String) -> [MarkdownBlock] {
+        let key = content as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached.blocks
+        }
+        let blocks = MarkdownParser.parse(content)
+        // Approximate retained size; bounded by totalCostLimit so
+        // streaming prefixes cannot grow memory without bound.
+        let cost = content.utf8.count * 8 + blocks.count * 64 + 64
+        cache.setObject(ParsedMarkdownBox(blocks), forKey: key, cost: cost)
+        return blocks
     }
 }
 

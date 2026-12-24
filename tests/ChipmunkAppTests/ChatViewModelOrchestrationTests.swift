@@ -1,0 +1,1830 @@
+import Foundation
+import Testing
+@testable import ChipmunkCore
+@testable import ChipmunkApp
+
+// MARK: - Scripted HTTP transport
+
+private struct ScriptedResponse: Sendable {
+    var status: Int = 200
+    var body: String
+    var stall: Bool = false
+}
+
+private struct InjectedStoreError: Error, LocalizedError {
+    var errorDescription: String? { "injected store failure" }
+}
+
+/// Session store wrapper that can deterministically pause one chosen store
+/// operation before or after it executes, fail one chosen operation, and
+/// count rejected stale writes, so tests can control setup and refresh timing.
+private actor GatedSessionStore: SessionStoring {
+    private let base: SessionStore
+    private var pauseBefore: String?
+    private var pauseBeforeSkip = 0
+    private var pauseAfter: String?
+    private var failNextOperation: String?
+    private(set) var pausedOperation: String?
+    private(set) var completedListSessions = 0
+    private(set) var finishedAppendUserMessages = 0
+    private(set) var finishedAppendMessages = 0
+    private(set) var finishedCreates = 0
+    private(set) var conflictCount = 0
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    init(base: SessionStore) {
+        self.base = base
+    }
+
+    func pauseBeforeNext(_ operation: String, skip: Int = 0) {
+        pauseBefore = operation
+        pauseBeforeSkip = skip
+    }
+
+    func pauseAfterNext(_ operation: String) {
+        pauseAfter = operation
+    }
+
+    func failNext(_ operation: String) {
+        failNextOperation = operation
+    }
+
+    func releasePause() {
+        pausedOperation = nil
+        let continuation = releaseContinuation
+        releaseContinuation = nil
+        continuation?.resume()
+    }
+
+    private func pauseIfNeeded(_ operation: String, after: Bool) async {
+        if after {
+            guard pauseAfter == operation else { return }
+            pauseAfter = nil
+        } else {
+            guard pauseBefore == operation else { return }
+            if pauseBeforeSkip > 0 {
+                pauseBeforeSkip -= 1
+                return
+            }
+            pauseBefore = nil
+            pauseBeforeSkip = 0
+        }
+        pausedOperation = operation
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            releaseContinuation = continuation
+        }
+    }
+
+    private func failIfNeeded(_ operation: String) throws {
+        guard failNextOperation == operation else { return }
+        failNextOperation = nil
+        throw InjectedStoreError()
+    }
+
+    private func noteIfConflict(_ error: Error) {
+        if let storeError = error as? SessionStoreError,
+           case .conflict = storeError {
+            conflictCount += 1
+        }
+    }
+
+    func listSessions() async throws -> [SessionSummary] {
+        await pauseIfNeeded("listSessions", after: false)
+        let result = try await base.listSessions()
+        await pauseIfNeeded("listSessions", after: true)
+        completedListSessions += 1
+        return result
+    }
+
+    func load(id: String) async throws -> Session {
+        await pauseIfNeeded("load", after: false)
+        let result = try await base.load(id: id)
+        await pauseIfNeeded("load", after: true)
+        return result
+    }
+
+    func create(title: String, model: String?) async throws -> Session {
+        try await create(title: title, model: model, lease: nil)
+    }
+
+    func create(
+        title: String, model: String?, lease: SessionWriteLease?
+    ) async throws -> Session {
+        defer { finishedCreates += 1 }
+        await pauseIfNeeded("create", after: false)
+        let result = try await base.create(title: title, model: model, lease: lease)
+        await pauseIfNeeded("create", after: true)
+        return result
+    }
+
+    func save(_ session: Session) async throws {
+        await pauseIfNeeded("save", after: false)
+        try await base.save(session)
+        await pauseIfNeeded("save", after: true)
+    }
+
+    func delete(id: String) async throws {
+        await pauseIfNeeded("delete", after: false)
+        try await base.delete(id: id)
+        await pauseIfNeeded("delete", after: true)
+    }
+
+    func appendMessage(_ message: ChatMessage, to session: Session) async throws -> Session {
+        try await appendMessage(message, to: session, lease: nil)
+    }
+
+    func appendMessage(
+        _ message: ChatMessage, to session: Session, lease: SessionWriteLease?
+    ) async throws -> Session {
+        defer { finishedAppendMessages += 1 }
+        await pauseIfNeeded("appendMessage", after: false)
+        try failIfNeeded("appendMessage")
+        do {
+            let result = try await base.appendMessage(message, to: session, lease: lease)
+            await pauseIfNeeded("appendMessage", after: true)
+            return result
+        } catch {
+            noteIfConflict(error)
+            throw error
+        }
+    }
+
+    func appendUserMessage(to session: Session, content: String) async throws -> Session {
+        try await appendUserMessage(to: session, content: content, lease: nil)
+    }
+
+    func appendUserMessage(
+        to session: Session, content: String, lease: SessionWriteLease?
+    ) async throws -> Session {
+        defer { finishedAppendUserMessages += 1 }
+        await pauseIfNeeded("appendUserMessage", after: false)
+        try failIfNeeded("appendUserMessage")
+        do {
+            let result = try await base.appendUserMessage(
+                to: session, content: content, lease: lease
+            )
+            await pauseIfNeeded("appendUserMessage", after: true)
+            return result
+        } catch {
+            noteIfConflict(error)
+            throw error
+        }
+    }
+
+    func appendAssistantMessage(
+        to session: Session, content: String, state: MessageState
+    ) async throws -> Session {
+        try await appendAssistantMessage(to: session, content: content, state: state, lease: nil)
+    }
+
+    func appendAssistantMessage(
+        to session: Session, content: String, state: MessageState, lease: SessionWriteLease?
+    ) async throws -> Session {
+        await pauseIfNeeded("appendAssistantMessage", after: false)
+        try failIfNeeded("appendAssistantMessage")
+        do {
+            let result = try await base.appendAssistantMessage(
+                to: session, content: content, state: state, lease: lease
+            )
+            await pauseIfNeeded("appendAssistantMessage", after: true)
+            return result
+        } catch {
+            noteIfConflict(error)
+            throw error
+        }
+    }
+
+    func rename(_ session: Session, title: String) async throws -> Session {
+        await pauseIfNeeded("rename", after: false)
+        let result = try await base.rename(session, title: title)
+        await pauseIfNeeded("rename", after: true)
+        return result
+    }
+}
+
+/// Lock-protected queue of scripted responses and recorded request bodies.
+private final class ChatStub: @unchecked Sendable {
+    private let lock = NSLock()
+    private var queued: [ScriptedResponse]
+    private var bodies: [Data] = []
+
+    init(responses: [ScriptedResponse]) {
+        self.queued = responses
+    }
+
+    func nextResponse() -> ScriptedResponse? {
+        lock.lock(); defer { lock.unlock() }
+        guard !queued.isEmpty else { return nil }
+        return queued.removeFirst()
+    }
+
+    func record(_ body: Data) {
+        lock.lock(); bodies.append(body); lock.unlock()
+    }
+
+    var recordedBodies: [Data] {
+        lock.lock(); defer { lock.unlock() }
+        return bodies
+    }
+
+    var requestCount: Int { recordedBodies.count }
+}
+
+/// URLProtocol that replays the queued responses for the request's first path
+/// component (the stub id embedded in the client's base URL) and records the
+/// JSON request bodies. A response marked `stall` delivers its body and holds
+/// the stream open until released, so tests can act while generation is still
+/// in flight.
+private final class ChatStubURLProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var stubs: [String: ChatStub] = [:]
+    private static var live: [String: [ChatStubURLProtocol]] = [:]
+
+    static func register(id: String, responses: [ScriptedResponse]) -> ChatStub {
+        let stub = ChatStub(responses: responses)
+        lock.lock(); stubs[id] = stub; lock.unlock()
+        return stub
+    }
+
+    static func unregister(id: String) {
+        lock.lock()
+        stubs[id] = nil
+        live[id] = nil
+        lock.unlock()
+    }
+
+    static func release(id: String) {
+        lock.lock()
+        let instances = live[id] ?? []
+        live[id] = nil
+        lock.unlock()
+        for instance in instances { instance.finish() }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    private var streamID: String?
+    private let finishLock = NSLock()
+    private var finished = false
+
+    override func startLoading() {
+        let components = request.url?.pathComponents ?? []
+        let id = components.count > 1 ? components[1] : ""
+        streamID = id
+        ChatStubURLProtocol.lock.lock()
+        let stub = ChatStubURLProtocol.stubs[id]
+        ChatStubURLProtocol.lock.unlock()
+        guard let stub else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        stub.record(Self.body(of: request))
+        let response = stub.nextResponse() ?? ScriptedResponse(
+            status: 500,
+            body: "{\"error\":{\"message\":\"unexpected request\"}}"
+        )
+        if response.stall {
+            ChatStubURLProtocol.lock.lock()
+            ChatStubURLProtocol.live[id, default: []].append(self)
+            ChatStubURLProtocol.lock.unlock()
+        }
+        let http = HTTPURLResponse(
+            url: request.url!,
+            statusCode: response.status,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "text/event-stream"]
+        )!
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(response.body.utf8))
+        if response.stall { return }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {
+        finishLock.lock()
+        let id = streamID
+        finished = true
+        finishLock.unlock()
+        if let id {
+            ChatStubURLProtocol.lock.lock()
+            ChatStubURLProtocol.live[id]?.removeAll { $0 === self }
+            ChatStubURLProtocol.lock.unlock()
+        }
+    }
+
+    private func finish() {
+        finishLock.lock()
+        let wasFinished = finished
+        finished = true
+        finishLock.unlock()
+        guard !wasFinished else { return }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private static func body(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 4096
+        var buffer = [UInt8](repeating: 0, count: bufferSize)
+        while stream.hasBytesAvailable {
+            let read = buffer.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return stream.read(base, maxLength: bufferSize)
+            }
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
+}
+
+// MARK: - Decoding and SSE helpers
+
+private struct RecordedBody: Decodable {
+    struct Message: Decodable {
+        let role: String
+        let content: String
+    }
+
+    let model: String
+    let messages: [Message]
+}
+
+private func decodedRequests(_ stub: ChatStub) throws -> [RecordedBody] {
+    try stub.recordedBodies.map { try JSONDecoder().decode(RecordedBody.self, from: $0) }
+}
+
+private func requestLines(_ body: RecordedBody) -> [String] {
+    body.messages.map { "\($0.role):\($0.content)" }
+}
+
+@MainActor
+private func transcript(_ viewModel: ChatViewModel) -> [String] {
+    (viewModel.current?.messages ?? []).map {
+        "\($0.role.rawValue):\($0.content):\($0.state.rawValue)"
+    }
+}
+
+private func storedTranscript(_ session: Session) -> [String] {
+    session.messages.map {
+        "\($0.role.rawValue):\($0.content):\($0.state.rawValue)"
+    }
+}
+
+private enum SSE {
+    private static func chunk(_ object: [String: Any]) -> String {
+        let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return "data: \(String(decoding: data, as: UTF8.self))\n\n"
+    }
+
+    static func complete(_ tokens: [String]) -> String {
+        let content = tokens.map { token in
+            chunk([
+                "choices": [[
+                    "index": 0,
+                    "delta": ["content": token],
+                    "finish_reason": NSNull(),
+                ]],
+            ])
+        }.joined()
+        let finish = chunk([
+            "choices": [[
+                "index": 0,
+                "delta": [String: Any](),
+                "finish_reason": "stop",
+            ]],
+        ])
+        return content + finish
+    }
+
+    static func malformedPartial(_ token: String) -> String {
+        chunk([
+            "choices": [[
+                "index": 0,
+                "delta": ["content": token],
+                "finish_reason": NSNull(),
+            ]],
+        ])
+        + "data: {not valid json\n\n"
+        + chunk([
+            "choices": [[
+                "index": 0,
+                "delta": [String: Any](),
+                "finish_reason": "stop",
+            ]],
+        ])
+    }
+
+    static func stalledPartial(_ token: String) -> String {
+        chunk([
+            "choices": [[
+                "index": 0,
+                "delta": ["content": token],
+                "finish_reason": NSNull(),
+            ]],
+        ])
+    }
+}
+
+// MARK: - Fixture and waiting
+
+private struct TestTimeoutError: Error, CustomStringConvertible {
+    let description: String
+}
+
+@MainActor
+private final class OrchestrationFixture {
+    let id: String
+    let directory: URL
+    let store: SessionStore
+    let gatedStore: GatedSessionStore
+    let stub: ChatStub
+    let urlSession: URLSession
+    let viewModel: ChatViewModel
+
+    init(responses: [ScriptedResponse]) {
+        let id = UUID().uuidString
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chipmunk-orchestration-\(id)", isDirectory: true)
+        let stub = ChatStubURLProtocol.register(id: id, responses: responses)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ChatStubURLProtocol.self]
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config)
+        let client = OMLXClient(
+            baseURL: URL(string: "http://stub.local/\(id)")!,
+            session: session
+        )
+        let baseStore = SessionStore(directory: dir)
+        let gatedStore = GatedSessionStore(base: baseStore)
+        let viewModel = ChatViewModel(
+            store: gatedStore,
+            client: client,
+            autoLoad: false
+        )
+        viewModel.selectedModel = "stub-model"
+        self.id = id
+        self.directory = dir
+        self.store = baseStore
+        self.gatedStore = gatedStore
+        self.stub = stub
+        self.urlSession = session
+        self.viewModel = viewModel
+    }
+
+    func cleanup() {
+        viewModel.stop()
+        Task { await gatedStore.releasePause() }
+        ChatStubURLProtocol.release(id: id)
+        urlSession.invalidateAndCancel()
+        ChatStubURLProtocol.unregister(id: id)
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+@MainActor
+private func waitUntil(
+    _ description: String,
+    timeout: Duration = .seconds(5),
+    condition: @escaping @MainActor () -> Bool
+) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while true {
+        if condition() { return }
+        if ContinuousClock.now >= deadline {
+            throw TestTimeoutError(description: "timed out waiting for \(description)")
+        }
+        try await Task.sleep(nanoseconds: 2_000_000)
+    }
+}
+
+@MainActor
+private func waitUntilAsync(
+    _ description: String,
+    timeout: Duration = .seconds(5),
+    condition: @escaping @MainActor () async -> Bool
+) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while true {
+        if await condition() { return }
+        if ContinuousClock.now >= deadline {
+            throw TestTimeoutError(description: "timed out waiting for \(description)")
+        }
+        try await Task.sleep(nanoseconds: 2_000_000)
+    }
+}
+
+// MARK: - Tests
+
+@MainActor
+struct ChatViewModelOrchestrationTests {
+    @Test func rapidDuplicateSendStartsOnlyOneGeneration() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        // Rapid clicks before the first await: only the first send may start.
+        viewModel.send("first prompt")
+        viewModel.send("second prompt")
+        viewModel.send("third prompt")
+
+        try await waitUntil("single reply saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:first prompt"])
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "assistant:answer:complete",
+        ])
+    }
+
+    @Test func rapidDuplicateRetryStartsOnlyOneGeneration() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["retry answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Retry", model: "stub-model")
+        let withUser = try await fx.store.appendUserMessage(to: session, content: "question")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "partial failed", state: .failed
+        )
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        #expect(viewModel.canRetryLastReply)
+
+        viewModel.retryLastReply()
+        viewModel.retryLastReply()
+
+        try await waitUntil("retry saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:question"])
+        #expect(transcript(viewModel) == [
+            "user:question:complete",
+            "assistant:partial failed:failed",
+            "assistant:retry answer:complete",
+        ])
+    }
+
+    @Test func sendDuringInFlightRetryIsRejected() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["retry answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Retry", model: "stub-model")
+        let withUser = try await fx.store.appendUserMessage(to: session, content: "question")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "partial failed", state: .failed
+        )
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+
+        viewModel.retryLastReply()
+        viewModel.send("interrupting prompt")
+
+        try await waitUntil("retry saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == ["user:question"])
+        #expect(transcript(viewModel) == [
+            "user:question:complete",
+            "assistant:partial failed:failed",
+            "assistant:retry answer:complete",
+        ])
+    }
+
+    @Test func retryDuringInFlightSendIsRejected() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Send", model: "stub-model")
+        let withUser = try await fx.store.appendUserMessage(to: session, content: "question")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "partial failed", state: .failed
+        )
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        #expect(viewModel.canRetryLastReply)
+
+        viewModel.send("new prompt")
+        viewModel.retryLastReply()
+
+        try await waitUntil("new reply saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == [
+            "user:question",
+            "user:new prompt",
+        ])
+        #expect(transcript(viewModel) == [
+            "user:question:complete",
+            "assistant:partial failed:failed",
+            "user:new prompt:complete",
+            "assistant:fresh answer:complete",
+        ])
+    }
+
+    /// Failed attempt → successful retry → ordinary subsequent send. The
+    /// discarded attempt stays visible in the transcript but is excluded from
+    /// the retry context and from the later send's context; the successful
+    /// retry is included in the later send's context.
+    @Test func failedAttemptRetryAndSubsequentSendUseCleanContext() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.malformedPartial("partial failed")),
+            ScriptedResponse(body: SSE.complete(["retry answer"])),
+            ScriptedResponse(body: SSE.complete(["second answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("first prompt")
+        try await waitUntil("failed reply saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .failed
+        }
+        #expect(viewModel.canRetryLastReply)
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "assistant:partial failed:failed",
+        ])
+        let afterFailure = try decodedRequests(fx.stub)
+        #expect(afterFailure.count == 1)
+        #expect(requestLines(afterFailure[0]) == ["user:first prompt"])
+
+        viewModel.retryLastReply()
+        try await waitUntil("retry saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "assistant:partial failed:failed",
+            "assistant:retry answer:complete",
+        ])
+        #expect(!viewModel.canRetryLastReply)
+        let afterRetry = try decodedRequests(fx.stub)
+        #expect(afterRetry.count == 2)
+        #expect(requestLines(afterRetry[1]) == ["user:first prompt"])
+
+        viewModel.send("second prompt")
+        try await waitUntil("subsequent send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 5
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "assistant:partial failed:failed",
+            "assistant:retry answer:complete",
+            "user:second prompt:complete",
+            "assistant:second answer:complete",
+        ])
+        let afterSecondSend = try decodedRequests(fx.stub)
+        #expect(afterSecondSend.count == 3)
+        #expect(requestLines(afterSecondSend[2]) == [
+            "user:first prompt",
+            "assistant:retry answer",
+            "user:second prompt",
+        ])
+    }
+
+    /// An ordinary send after a failed attempt (without pressing Retry)
+    /// keeps the failed attempt visible but excludes it from model context.
+    @Test func ordinarySendAfterFailedAttemptExcludesDiscardedAttempt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.malformedPartial("failed partial")),
+            ScriptedResponse(body: SSE.complete(["second answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("first prompt")
+        try await waitUntil("failed reply saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .failed
+        }
+
+        viewModel.send("second prompt")
+        try await waitUntil("second send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "assistant:failed partial:failed",
+            "user:second prompt:complete",
+            "assistant:second answer:complete",
+        ])
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 2)
+        #expect(requestLines(requests[1]) == [
+            "user:first prompt",
+            "user:second prompt",
+        ])
+    }
+
+    @Test func claimReleasedAfterSetupFailureAllowsNextSend() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        // A send that fails before streaming (no model picked) must release
+        // the claim, not leave the UI stuck in "streaming" forever.
+        viewModel.selectedModel = ""
+        viewModel.send("first prompt")
+        try await waitUntil("model guard releases claim") {
+            !viewModel.isStreaming && viewModel.statusMessage == "Pick a model first."
+        }
+        #expect(fx.stub.requestCount == 0)
+
+        viewModel.selectedModel = "stub-model"
+        viewModel.send("second prompt")
+        try await waitUntil("second send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == [
+            "user:first prompt",
+            "user:second prompt",
+        ])
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "user:second prompt:complete",
+            "assistant:answer:complete",
+        ])
+    }
+
+    @Test func claimReleasedAfterRetrySetupFailureAllowsRetry() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["retry answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Retry", model: nil)
+        let withUser = try await fx.store.appendUserMessage(to: session, content: "question")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "partial failed", state: .failed
+        )
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+
+        viewModel.selectedModel = ""
+        viewModel.retryLastReply()
+        try await waitUntil("model guard releases retry claim") {
+            !viewModel.isStreaming && viewModel.statusMessage == "Pick a model first."
+        }
+        #expect(fx.stub.requestCount == 0)
+
+        viewModel.selectedModel = "stub-model"
+        viewModel.retryLastReply()
+        try await waitUntil("retry saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        #expect(transcript(viewModel) == [
+            "user:question:complete",
+            "assistant:partial failed:failed",
+            "assistant:retry answer:complete",
+        ])
+    }
+
+    /// Stopping a partial stream saves it as `interrupted`, releases the
+    /// claim, and lets Retry recover without restarting the app.
+    @Test func stoppedReplyCanBeRetriedWithoutRestart() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.stalledPartial("partial stopped"), stall: true),
+            ScriptedResponse(body: SSE.complete(["answer after stop"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("stop prompt")
+        try await waitUntil("partial token arrives") {
+            viewModel.isStreaming && viewModel.draftReply == "partial stopped"
+        }
+        viewModel.stop()
+        try await waitUntil("stopped reply saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .interrupted
+        }
+        #expect(transcript(viewModel) == [
+            "user:stop prompt:complete",
+            "assistant:partial stopped:interrupted",
+        ])
+        #expect(viewModel.canRetryLastReply)
+
+        viewModel.retryLastReply()
+        try await waitUntil("retry after stop saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:stop prompt:complete",
+            "assistant:partial stopped:interrupted",
+            "assistant:answer after stop:complete",
+        ])
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 2)
+        #expect(requestLines(requests[1]) == ["user:stop prompt"])
+    }
+
+    @Test func stopImmediatelyAfterSendCancelsBeforeSetupStarts() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["second answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        // No await between send and stop: the setup task has not run yet,
+        // and Stop must prevent it from ever starting a generation.
+        viewModel.send("abandoned prompt")
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+
+        viewModel.send("second prompt")
+        try await waitUntil("second send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == ["user:second prompt"])
+        #expect(transcript(viewModel) == [
+            "user:second prompt:complete",
+            "assistant:second answer:complete",
+        ])
+    }
+
+    @Test func stopImmediatelyAfterSendRestoresComposerPrompt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        // Stop before the setup task has run: the prompt never reaches a
+        // session, so it must return to the composer instead of vanishing.
+        viewModel.draftPrompt = "abandoned prompt"
+        viewModel.sendDraft()
+        #expect(viewModel.draftPrompt.isEmpty)
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(viewModel.draftPrompt == "abandoned prompt")
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(fx.stub.requestCount == 0)
+        let sessions = try await fx.store.listSessions()
+        #expect(sessions.isEmpty)
+    }
+
+    @Test func stopBeforeUserMessageWriteRestoresComposerPrompt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer after resend"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Send", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseBeforeNext("appendUserMessage")
+
+        viewModel.draftPrompt = "restored prompt"
+        viewModel.sendDraft()
+        #expect(viewModel.draftPrompt.isEmpty)
+        try await waitUntilAsync("setup pauses before user write") {
+            await fx.gatedStore.pausedOperation == "appendUserMessage"
+        }
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(viewModel.draftPrompt == "restored prompt")
+
+        // Resume the abandoned setup: its user-message write is rejected
+        // and the prompt remains only in the composer.
+        let finishedBefore = await fx.gatedStore.finishedAppendUserMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale write returns") {
+            await fx.gatedStore.finishedAppendUserMessages > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let disk = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(disk).isEmpty)
+        #expect(transcript(viewModel).isEmpty)
+        #expect(viewModel.draftPrompt == "restored prompt")
+
+        // Sending the restored draft persists and streams it once.
+        viewModel.sendDraft()
+        try await waitUntil("restored prompt sent") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:restored prompt:complete",
+            "assistant:answer after resend:complete",
+        ])
+        #expect(viewModel.draftPrompt.isEmpty)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:restored prompt"])
+    }
+
+    @Test func stopAfterUserMessageWriteWithdrawsRestoredComposerPrompt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Send", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseAfterNext("appendUserMessage")
+
+        viewModel.draftPrompt = "persisted prompt"
+        viewModel.sendDraft()
+        #expect(viewModel.draftPrompt.isEmpty)
+        try await waitUntilAsync("user write pauses after reaching disk") {
+            await fx.gatedStore.pausedOperation == "appendUserMessage"
+        }
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+
+        // When the write returns after Stop, the prompt is already on disk:
+        // withdraw the provisionally restored draft and reconcile the
+        // transcript without duplicating the user message.
+        let finishedBefore = await fx.gatedStore.finishedAppendUserMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale write returns") {
+            await fx.gatedStore.finishedAppendUserMessages > finishedBefore
+        }
+        try await waitUntilAsync("stopped write reconciled and draft withdrawn") {
+            viewModel.draftPrompt.isEmpty
+                && viewModel.current?.messages.count == 1
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let disk = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(disk) == ["user:persisted prompt:complete"])
+        #expect(transcript(viewModel) == ["user:persisted prompt:complete"])
+        #expect(viewModel.draftPrompt.isEmpty)
+        #expect(fx.stub.requestCount == 0)
+
+        // A fresh prompt follows the persisted prompt exactly once in the
+        // model context; the stopped prompt is neither lost nor duplicated.
+        viewModel.draftPrompt = "fresh prompt"
+        viewModel.sendDraft()
+        try await waitUntil("fresh send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:persisted prompt:complete",
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ])
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == [
+            "user:persisted prompt",
+            "user:fresh prompt",
+        ])
+    }
+
+    @Test func stopDuringSendSetupCancelsBeforeStreaming() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Send", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseBeforeNext("load")
+
+        viewModel.send("stopped prompt")
+        try await waitUntilAsync("send setup pauses on load") {
+            await fx.gatedStore.pausedOperation == "load"
+        }
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(fx.stub.requestCount == 0)
+
+        // Let the abandoned setup resume; its token and task are both
+        // cancelled, so it must not start a stream or disturb the next send.
+        await fx.gatedStore.releasePause()
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh send saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == ["user:fresh prompt"])
+        #expect(transcript(viewModel) == [
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ])
+    }
+
+    @Test func stopImmediatelyAfterRetryCancelsBeforeSetupStarts() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["retry answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Retry", model: "stub-model")
+        let withUser = try await fx.store.appendUserMessage(to: session, content: "question")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "failed partial", state: .failed
+        )
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+
+        viewModel.retryLastReply()
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(viewModel.canRetryLastReply)
+
+        viewModel.retryLastReply()
+        try await waitUntil("retry saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == ["user:question"])
+        #expect(transcript(viewModel) == [
+            "user:question:complete",
+            "assistant:failed partial:failed",
+            "assistant:retry answer:complete",
+        ])
+    }
+
+    @Test func stopDuringRetrySetupCancelsBeforeStreaming() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["retry answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Retry", model: "stub-model")
+        let withUser = try await fx.store.appendUserMessage(to: session, content: "question")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "failed partial", state: .failed
+        )
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseBeforeNext("load")
+
+        viewModel.retryLastReply()
+        try await waitUntilAsync("retry setup pauses on load") {
+            await fx.gatedStore.pausedOperation == "load"
+        }
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+        #expect(viewModel.canRetryLastReply)
+        #expect(fx.stub.requestCount == 0)
+
+        await fx.gatedStore.releasePause()
+        viewModel.retryLastReply()
+        try await waitUntil("retry after setup stop saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(fx.stub.requestCount == 1)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requestLines(requests[0]) == ["user:question"])
+        #expect(transcript(viewModel) == [
+            "user:question:complete",
+            "assistant:failed partial:failed",
+            "assistant:retry answer:complete",
+        ])
+    }
+
+    /// The first generation finishes and releases its claim, then its
+    /// sidebar refresh is paused. While that stale refresh is still in
+    /// flight, a new session is opened and retried. Releasing the stale
+    /// refresh must not replace `current` or the refreshed session list.
+    @Test func staleCompletionRefreshCannotReplaceOpenedSessionOrRetry() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer A"]), stall: true),
+            ScriptedResponse(body: SSE.complete(["answer B"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("question A")
+        try await waitUntil("first answer streams") {
+            viewModel.isStreaming && viewModel.draftReply == "answer A"
+        }
+        await fx.gatedStore.pauseAfterNext("listSessions")
+
+        ChatStubURLProtocol.release(id: fx.id)
+        try await waitUntilAsync("completion refresh pauses") {
+            await fx.gatedStore.pausedOperation == "listSessions"
+        }
+        #expect(!viewModel.isStreaming)
+        let sessionA = try #require(viewModel.current)
+        #expect(sessionA.messages.last?.state == .complete)
+
+        // Create and open another session while the first completion's
+        // refresh is still holding a stale snapshot.
+        let sessionB = try await fx.store.create(title: "B", model: "stub-model")
+        let withUser = try await fx.store.appendUserMessage(to: sessionB, content: "question B")
+        _ = try await fx.store.appendAssistantMessage(
+            to: withUser, content: "failed B", state: .failed
+        )
+        await viewModel.openSession(id: sessionB.id)
+        #expect(viewModel.current?.id == sessionB.id)
+        #expect(viewModel.sessions.count == 2)
+
+        // A subsequent retry on the newly opened session runs while the
+        // old completion refresh remains paused.
+        viewModel.retryLastReply()
+        try await waitUntil("retry on newly opened session saved") {
+            !viewModel.isStreaming
+                && viewModel.current?.id == sessionB.id
+                && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+
+        let listsBeforeRelease = await fx.gatedStore.completedListSessions
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale completion refresh returns") {
+            await fx.gatedStore.completedListSessions > listsBeforeRelease
+        }
+        // Give the resumed completion task a chance to process its stale
+        // session list before checking that it was ignored.
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        #expect(viewModel.current?.id == sessionB.id)
+        #expect(viewModel.sessions.map(\.id).sorted() == [sessionA.id, sessionB.id].sorted())
+        #expect(
+            viewModel.sessions.first(where: { $0.id == sessionB.id })?.messageCount == 3
+        )
+        #expect(transcript(viewModel) == [
+            "user:question B:complete",
+            "assistant:failed B:failed",
+            "assistant:answer B:complete",
+        ])
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 2)
+        #expect(requestLines(requests[0]) == ["user:question A"])
+        #expect(requestLines(requests[1]) == ["user:question B"])
+    }
+
+    /// Stop while the old setup's user-message append is suspended *before*
+    /// executing. A newer send completes first; when the old write resumes it
+    /// must be rejected instead of adding the abandoned prompt to disk or a
+    /// later model context, and display/disk/request context must all agree.
+    @Test func stopBeforeUserMessageWriteRejectsStaleWriteWhenNewActionStarts() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Race", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseBeforeNext("appendUserMessage")
+
+        viewModel.send("abandoned prompt")
+        try await waitUntilAsync("stale user write pauses before executing") {
+            await fx.gatedStore.pausedOperation == "appendUserMessage"
+        }
+        #expect(viewModel.isStreaming)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+
+        // Start and finish a newer action before the stopped operation returns.
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh send finishes while stale write is gated") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let pausedStill = await fx.gatedStore.pausedOperation
+        #expect(pausedStill == "appendUserMessage")
+        #expect(fx.stub.requestCount == 1)
+        let whilePaused = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(whilePaused) == [
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ])
+
+        let finishedBefore = await fx.gatedStore.finishedAppendUserMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale user write returns") {
+            await fx.gatedStore.finishedAppendUserMessages > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        let disk = try await fx.store.load(id: session.id)
+        let expected = [
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ]
+        #expect(storedTranscript(disk) == expected)
+        #expect(transcript(viewModel) == expected)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:fresh prompt"])
+        let conflicts = await fx.gatedStore.conflictCount
+        #expect(conflicts == 0)
+    }
+
+    /// Stop after the old setup's user-message write already executed on disk.
+    /// A newer send completes before the old operation returns; the persisted
+    /// prompt must stay reconciled in disk, display, and the new request's
+    /// context, and the stale return must not overwrite the newer transcript.
+    @Test func stopAfterUserMessageWriteReconcilesWriteWhenNewActionStarts() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let session = try await fx.store.create(title: "Race", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: session.id)
+        await fx.gatedStore.pauseAfterNext("appendUserMessage")
+
+        viewModel.send("stopped prompt")
+        try await waitUntilAsync("user write pauses after executing") {
+            await fx.gatedStore.pausedOperation == "appendUserMessage"
+        }
+        let whilePaused = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(whilePaused) == ["user:stopped prompt:complete"])
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+
+        // Start and finish a newer action before the old operation returns.
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh send finishes while stale write is gated") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let pausedStill = await fx.gatedStore.pausedOperation
+        #expect(pausedStill == "appendUserMessage")
+        let expected = [
+            "user:stopped prompt:complete",
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ]
+        let diskWhilePaused = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(diskWhilePaused) == expected)
+        #expect(transcript(viewModel) == expected)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == [
+            "user:stopped prompt",
+            "user:fresh prompt",
+        ])
+
+        let finishedBefore = await fx.gatedStore.finishedAppendUserMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale user write returns") {
+            await fx.gatedStore.finishedAppendUserMessages > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        let finalDisk = try await fx.store.load(id: session.id)
+        #expect(storedTranscript(finalDisk) == expected)
+        #expect(transcript(viewModel) == expected)
+        let finalRequests = try decodedRequests(fx.stub)
+        #expect(finalRequests.count == 1)
+        #expect(requestLines(finalRequests[0]) == [
+            "user:stopped prompt",
+            "user:fresh prompt",
+        ])
+    }
+
+    /// A reply whose stream-save failed is kept pending in memory. Stopping
+    /// while the next setup is persisting it *before* the store write must
+    /// cancel that write; the newer action persists the pending reply once,
+    /// and disk, display, and request context stay in agreement.
+    @Test func stopBeforePendingReplyWriteOverlapWithNewAction() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["first answer"])),
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        await fx.gatedStore.failNext("appendMessage")
+        viewModel.send("first prompt")
+        try await waitUntil("first reply stays pending in memory") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.content == "first answer"
+        }
+        let sessionID = try #require(viewModel.current?.id)
+        let diskBefore = try await fx.store.load(id: sessionID)
+        #expect(storedTranscript(diskBefore) == ["user:first prompt:complete"])
+        #expect(transcript(viewModel) == [
+            "user:first prompt:complete",
+            "assistant:first answer:complete",
+        ])
+
+        await fx.gatedStore.pauseBeforeNext("appendMessage")
+        viewModel.send("stopped prompt")
+        try await waitUntilAsync("pending reply save pauses before writing") {
+            await fx.gatedStore.pausedOperation == "appendMessage"
+        }
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+        #expect(viewModel.statusMessage == "stopped")
+
+        // A newer send runs while the old pending-reply save is still gated.
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh action persists pending reply once") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let expected = [
+            "user:first prompt:complete",
+            "assistant:first answer:complete",
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ]
+        let diskWhilePaused = try await fx.store.load(id: sessionID)
+        #expect(storedTranscript(diskWhilePaused) == expected)
+        #expect(transcript(viewModel) == expected)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 2)
+        #expect(requestLines(requests[0]) == ["user:first prompt"])
+        #expect(requestLines(requests[1]) == [
+            "user:first prompt",
+            "assistant:first answer",
+            "user:fresh prompt",
+        ])
+
+        let finishedBefore = await fx.gatedStore.finishedAppendMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale pending save returns") {
+            await fx.gatedStore.finishedAppendMessages > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        let finalDisk = try await fx.store.load(id: sessionID)
+        #expect(storedTranscript(finalDisk) == expected)
+        #expect(transcript(viewModel) == expected)
+    }
+
+    /// Stop after the pending reply was written to disk but before its save
+    /// returned. The newer action sees the persisted message ID, does not
+    /// append a duplicate, and the stale return cannot overwrite its state.
+    @Test func stopAfterPendingReplyWriteOverlapWithNewAction() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["first answer"])),
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        await fx.gatedStore.failNext("appendMessage")
+        viewModel.send("first prompt")
+        try await waitUntil("first reply stays pending in memory") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.content == "first answer"
+        }
+        let sessionID = try #require(viewModel.current?.id)
+
+        await fx.gatedStore.pauseAfterNext("appendMessage")
+        viewModel.send("stopped prompt")
+        try await waitUntilAsync("pending reply save pauses after writing") {
+            await fx.gatedStore.pausedOperation == "appendMessage"
+        }
+        let diskWhilePaused = try await fx.store.load(id: sessionID)
+        #expect(storedTranscript(diskWhilePaused) == [
+            "user:first prompt:complete",
+            "assistant:first answer:complete",
+        ])
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh action finishes after persisted pending reply") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let expected = [
+            "user:first prompt:complete",
+            "assistant:first answer:complete",
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ]
+        let disk = try await fx.store.load(id: sessionID)
+        #expect(storedTranscript(disk) == expected)
+        #expect(transcript(viewModel) == expected)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 2)
+        #expect(requestLines(requests[1]) == [
+            "user:first prompt",
+            "assistant:first answer",
+            "user:fresh prompt",
+        ])
+
+        let finishedBefore = await fx.gatedStore.finishedAppendMessages
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale pending save returns") {
+            await fx.gatedStore.finishedAppendMessages > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        let finalDisk = try await fx.store.load(id: sessionID)
+        #expect(storedTranscript(finalDisk) == expected)
+        #expect(transcript(viewModel) == expected)
+    }
+
+    @Test func stopDuringCreateBeforeWriteRejectsCreateWhenNewActionStarts() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        await fx.gatedStore.pauseBeforeNext("create")
+
+        viewModel.send("abandoned prompt")
+        try await waitUntilAsync("create pauses before writing") {
+            await fx.gatedStore.pausedOperation == "create"
+        }
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh new-session send completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let freshID = try #require(viewModel.current?.id)
+        let whilePaused = try await fx.store.listSessions()
+        #expect(whilePaused.map(\.id) == [freshID])
+        let finishedBefore = await fx.gatedStore.finishedCreates
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale create returns") {
+            await fx.gatedStore.finishedCreates > finishedBefore
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        let sessions = try await fx.store.listSessions()
+        #expect(sessions.map(\.id) == [freshID])
+        let disk = try await fx.store.load(id: freshID)
+        let expected = [
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ]
+        #expect(storedTranscript(disk) == expected)
+        #expect(transcript(viewModel) == expected)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:fresh prompt"])
+    }
+
+    @Test func stopDuringCreateAfterWriteDiscardsOrphanWhenNewActionStarts() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["fresh answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        await fx.gatedStore.pauseAfterNext("create")
+
+        viewModel.send("abandoned prompt")
+        try await waitUntilAsync("create pauses after writing") {
+            await fx.gatedStore.pausedOperation == "create"
+        }
+        let orphan = try #require(try await fx.store.listSessions().first)
+        viewModel.stop()
+        #expect(!viewModel.isStreaming)
+
+        viewModel.send("fresh prompt")
+        try await waitUntil("fresh new-session send completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let freshID = try #require(viewModel.current?.id)
+        #expect(freshID != orphan.id)
+
+        let finishedBefore = await fx.gatedStore.finishedCreates
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("stale create returns") {
+            await fx.gatedStore.finishedCreates > finishedBefore
+        }
+        try await waitUntilAsync("orphan create is discarded") {
+            let sessions = (try? await fx.store.listSessions()) ?? []
+            return sessions.map(\.id) == [freshID]
+                && viewModel.sessions.map(\.id) == [freshID]
+        }
+
+        let disk = try await fx.store.load(id: freshID)
+        let expected = [
+            "user:fresh prompt:complete",
+            "assistant:fresh answer:complete",
+        ]
+        #expect(storedTranscript(disk) == expected)
+        #expect(transcript(viewModel) == expected)
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:fresh prompt"])
+    }
+
+    /// A session switch whose load returns while another session's stream is
+    /// running must not replace `current`; the active generation still owns
+    /// the displayed session.
+    @Test func lateOpenSessionLoadDoesNotReplaceActiveStream() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer A"]), stall: true),
+        ])
+        defer { fx.cleanup() }
+        let sessionA = try await fx.store.create(title: "A", model: "stub-model")
+        let sessionB = try await fx.store.create(title: "B", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: sessionA.id)
+
+        await fx.gatedStore.pauseBeforeNext("load")
+        let openB = Task { await viewModel.openSession(id: sessionB.id) }
+        try await waitUntilAsync("open B pauses on load") {
+            await fx.gatedStore.pausedOperation == "load"
+        }
+        viewModel.send("prompt A")
+        try await waitUntil("answer A streams") {
+            viewModel.isStreaming && viewModel.draftReply == "answer A"
+        }
+        await fx.gatedStore.releasePause()
+        await openB.value
+        #expect(viewModel.current?.id == sessionA.id)
+        #expect(viewModel.isStreaming)
+
+        ChatStubURLProtocol.release(id: fx.id)
+        try await waitUntil("answer A saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(viewModel.current?.id == sessionA.id)
+        #expect(transcript(viewModel) == [
+            "user:prompt A:complete",
+            "assistant:answer A:complete",
+        ])
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:prompt A"])
+    }
+
+    /// A new-session create that finishes while a send is in flight must not
+    /// switch away from the sending session or leave an orphan session behind.
+    @Test func lateNewSessionCreateDoesNotReplaceCurrentOrLeaveOrphan() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer A"])),
+        ])
+        defer { fx.cleanup() }
+        let sessionA = try await fx.store.create(title: "A", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: sessionA.id)
+
+        await fx.gatedStore.pauseBeforeNext("create")
+        let createTask = Task { await viewModel.newSession() }
+        try await waitUntilAsync("new session pauses on create") {
+            await fx.gatedStore.pausedOperation == "create"
+        }
+        viewModel.send("prompt A")
+        try await waitUntil("send finishes while create is paused") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+
+        await fx.gatedStore.releasePause()
+        await createTask.value
+        let sessions = try await fx.store.listSessions()
+        #expect(sessions.map(\.id) == [sessionA.id])
+        #expect(viewModel.sessions.map(\.id) == [sessionA.id])
+        #expect(viewModel.current?.id == sessionA.id)
+        #expect(transcript(viewModel) == [
+            "user:prompt A:complete",
+            "assistant:answer A:complete",
+        ])
+        #expect(fx.stub.requestCount == 1)
+    }
+
+    /// Rename's post-write reload returning after the user has opened another
+    /// session must not switch `current` back to the renamed session.
+    @Test func lateRenameReloadDoesNotReplaceNewlyOpenedSession() async throws {
+        let fx = OrchestrationFixture(responses: [])
+        defer { fx.cleanup() }
+        let sessionA = try await fx.store.create(title: "A", model: "stub-model")
+        let sessionB = try await fx.store.create(title: "B", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: sessionA.id)
+
+        viewModel.requestRename(id: sessionA.id)
+        viewModel.renameText = "Renamed A"
+        await fx.gatedStore.pauseBeforeNext("load", skip: 1)
+        viewModel.confirmRename()
+        try await waitUntilAsync("rename reload pauses on load") {
+            await fx.gatedStore.pausedOperation == "load"
+        }
+
+        await viewModel.openSession(id: sessionB.id)
+        #expect(viewModel.current?.id == sessionB.id)
+        let listsBeforeRelease = await fx.gatedStore.completedListSessions
+        await fx.gatedStore.releasePause()
+        try await waitUntilAsync("rename task refreshes sidebar") {
+            await fx.gatedStore.completedListSessions > listsBeforeRelease
+        }
+
+        #expect(viewModel.current?.id == sessionB.id)
+        let renamedA = try await fx.store.load(id: sessionA.id)
+        #expect(renamedA.title == "Renamed A")
+        #expect(renamedA.messages.isEmpty)
+        #expect(try await fx.store.load(id: sessionB.id).title == "B")
+    }
+
+    /// An open-session load that started before a delete and returns after it
+    /// must not resurrect the deleted session in the UI.
+    @Test func lateOpenSessionLoadCannotResurrectDeletedSession() async throws {
+        let fx = OrchestrationFixture(responses: [])
+        defer { fx.cleanup() }
+        let sessionA = try await fx.store.create(title: "A", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: sessionA.id)
+        #expect(viewModel.current?.id == sessionA.id)
+        #expect(viewModel.sessions.map(\.id) == [sessionA.id])
+
+        await fx.gatedStore.pauseAfterNext("load")
+        let openA = Task { await viewModel.openSession(id: sessionA.id) }
+        try await waitUntilAsync("reopen pauses after loading") {
+            await fx.gatedStore.pausedOperation == "load"
+        }
+
+        let listsBeforeDelete = await fx.gatedStore.completedListSessions
+        viewModel.requestDelete(id: sessionA.id)
+        viewModel.confirmDelete()
+        try await waitUntilAsync("delete completes while stale load is paused") {
+            guard viewModel.current == nil, viewModel.sessions.isEmpty else { return false }
+            return await fx.gatedStore.completedListSessions > listsBeforeDelete
+        }
+
+        await fx.gatedStore.releasePause()
+        await openA.value
+
+        #expect(viewModel.current == nil)
+        #expect(viewModel.sessions.isEmpty)
+        #expect(try await fx.store.listSessions().isEmpty)
+    }
+
+    /// Starting a send while a delete of the current session is in flight
+    /// must not write into the session that is about to disappear.
+    @Test func deleteInFlightRejectsSendUntilSessionRemoved() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["after delete answer"])),
+        ])
+        defer { fx.cleanup() }
+        let sessionA = try await fx.store.create(title: "A", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: sessionA.id)
+
+        await fx.gatedStore.pauseBeforeNext("delete")
+        viewModel.requestDelete(id: sessionA.id)
+        viewModel.confirmDelete()
+        try await waitUntilAsync("delete pauses before executing") {
+            await fx.gatedStore.pausedOperation == "delete"
+        }
+        viewModel.send("during delete")
+        #expect(!viewModel.isStreaming)
+        #expect(fx.stub.requestCount == 0)
+
+        await fx.gatedStore.releasePause()
+        try await waitUntil("deleted session clears current and sidebar") {
+            viewModel.current == nil && viewModel.sessions.isEmpty
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let remaining = try await fx.store.listSessions()
+        #expect(remaining.isEmpty)
+        #expect(fx.stub.requestCount == 0)
+
+        viewModel.send("after delete")
+        try await waitUntil("send after delete completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["user:after delete"])
+        #expect(transcript(viewModel) == [
+            "user:after delete:complete",
+            "assistant:after delete answer:complete",
+        ])
+        let sessions = try await fx.store.listSessions()
+        #expect(sessions.count == 1)
+        #expect(sessions.first?.id == viewModel.current?.id)
+    }
+
+    /// Pending failed-save replies are kept per session: a second failure in
+    /// another session must not erase the first session's in-memory reply, and
+    /// each is persisted exactly once when its session is used again.
+    @Test func failedSaveInAnotherSessionDoesNotDropPendingReply() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer A"])),
+            ScriptedResponse(body: SSE.complete(["answer B"])),
+            ScriptedResponse(body: SSE.complete(["follow-up A answer"])),
+            ScriptedResponse(body: SSE.complete(["follow-up B answer"])),
+        ])
+        defer { fx.cleanup() }
+        let sessionA = try await fx.store.create(title: "A", model: "stub-model")
+        let sessionB = try await fx.store.create(title: "B", model: "stub-model")
+        let viewModel = fx.viewModel
+        await viewModel.openSession(id: sessionA.id)
+
+        await fx.gatedStore.failNext("appendMessage")
+        viewModel.send("question A")
+        try await waitUntil("failed save A stays visible in memory") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.content == "answer A"
+        }
+        #expect(storedTranscript(try await fx.store.load(id: sessionA.id)) == [
+            "user:question A:complete",
+        ])
+
+        await viewModel.openSession(id: sessionB.id)
+        await fx.gatedStore.failNext("appendMessage")
+        viewModel.send("question B")
+        try await waitUntil("failed save B stays visible in memory") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.content == "answer B"
+        }
+        #expect(storedTranscript(try await fx.store.load(id: sessionB.id)) == [
+            "user:question B:complete",
+        ])
+
+        await viewModel.openSession(id: sessionA.id)
+        #expect(transcript(viewModel) == [
+            "user:question A:complete",
+            "assistant:answer A:complete",
+        ])
+        viewModel.send("follow-up A")
+        try await waitUntil("follow-up A completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:question A:complete",
+            "assistant:answer A:complete",
+            "user:follow-up A:complete",
+            "assistant:follow-up A answer:complete",
+        ])
+
+        await viewModel.openSession(id: sessionB.id)
+        #expect(transcript(viewModel) == [
+            "user:question B:complete",
+            "assistant:answer B:complete",
+        ])
+        viewModel.send("follow-up B")
+        try await waitUntil("follow-up B completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(transcript(viewModel) == [
+            "user:question B:complete",
+            "assistant:answer B:complete",
+            "user:follow-up B:complete",
+            "assistant:follow-up B answer:complete",
+        ])
+
+        let requests = try decodedRequests(fx.stub)
+        #expect(requests.count == 4)
+        #expect(requestLines(requests[2]) == [
+            "user:question A",
+            "assistant:answer A",
+            "user:follow-up A",
+        ])
+        #expect(requestLines(requests[3]) == [
+            "user:question B",
+            "assistant:answer B",
+            "user:follow-up B",
+        ])
+        let finalA = try await fx.store.load(id: sessionA.id)
+        let finalB = try await fx.store.load(id: sessionB.id)
+        #expect(finalA.messages.count == 4)
+        #expect(finalB.messages.count == 4)
+    }
+}
