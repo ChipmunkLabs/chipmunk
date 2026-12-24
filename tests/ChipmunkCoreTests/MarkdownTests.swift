@@ -197,6 +197,167 @@ struct MarkdownTests {
         #expect(MarkdownParser.parse("   \n\n") == [])
     }
 
+    @Test func pipeDelimitedTableParsesHeaderSeparatorRowsAndInlineContent() {
+        let markdown = #"""
+        | Item | Details | Math |
+        | :--- | :---: | ---: |
+        | **Area** | `code` and \| pipe | $x^2$ |
+        | Second | plain | $\frac{a}{b}$ |
+        """#
+        let blocks = MarkdownParser.parse(markdown)
+        #expect(blocks.count == 1)
+        guard case .table(let header, let rows, let alignments) = blocks[0] else {
+            Issue.record("expected a table block")
+            return
+        }
+        #expect(header == [
+            [MarkdownRun(text: "Item")],
+            [MarkdownRun(text: "Details")],
+            [MarkdownRun(text: "Math")],
+        ])
+        #expect(alignments == [.left, .center, .right])
+        #expect(rows.count == 2)
+        #expect(rows[0][0] == [MarkdownRun(text: "Area", bold: true)])
+        #expect(rows[0][1] == [
+            MarkdownRun(text: "code", code: true),
+            MarkdownRun(text: " and | pipe"),
+        ])
+        #expect(rows[0][2] == [MarkdownRun(text: "x^2", math: "x^2")])
+        #expect(rows[1][0] == [MarkdownRun(text: "Second")])
+        #expect(rows[1][1] == [MarkdownRun(text: "plain")])
+        #expect(rows[1][2] == [
+            MarkdownRun(text: #"\frac{a}{b}"#, math: #"\frac{a}{b}"#),
+        ])
+
+        // Outer pipes are optional; a following non-table line ends the table.
+        let noOuterPipes = MarkdownParser.parse(
+            "A | B\n--- | ---:\n1 | 2\nAfter table"
+        )
+        #expect(noOuterPipes.count == 2)
+        guard case .table(let simpleHeader, let simpleRows, let simpleAlignments) = noOuterPipes[0] else {
+            Issue.record("expected simple table")
+            return
+        }
+        #expect(simpleHeader == [
+            [MarkdownRun(text: "A")],
+            [MarkdownRun(text: "B")],
+        ])
+        #expect(simpleAlignments == [.none, .right])
+        #expect(simpleRows == [
+            [[MarkdownRun(text: "1")], [MarkdownRun(text: "2")]],
+        ])
+        #expect(noOuterPipes[1] == .paragraph(runs: [MarkdownRun(text: "After table")]))
+    }
+
+    @Test func horizontalRuleParsesStandaloneButNotInsideCodeFences() {
+        #expect(MarkdownParser.parse("---") == [.horizontalRule])
+        #expect(MarkdownParser.parse("----") == [.horizontalRule])
+        #expect(MarkdownParser.parse("Before.\n\n---\n\nAfter.") == [
+            .paragraph(runs: [MarkdownRun(text: "Before.")]),
+            .horizontalRule,
+            .paragraph(runs: [MarkdownRun(text: "After.")]),
+        ])
+        #expect(MarkdownParser.parse("a --- b") == [
+            .paragraph(runs: [MarkdownRun(text: "a --- b")]),
+        ])
+
+        let fenced = MarkdownParser.parse("```markdown\n---\n```")
+        #expect(fenced == [.codeBlock(language: "markdown", code: "---")])
+        #expect(!fenced.contains(.horizontalRule))
+
+        let fencedTable = MarkdownParser.parse("```\n| A | B |\n| --- | --- |\n```")
+        #expect(fencedTable == [
+            .codeBlock(
+                language: nil,
+                code: "| A | B |\n| --- | --- |"
+            ),
+        ])
+
+        // An unclosed fence still keeps its dashes literal while streaming.
+        let unclosed = MarkdownParser.parse("```\n---\nnot closed")
+        #expect(unclosed == [.codeBlock(language: nil, code: "---\nnot closed")])
+        #expect(!unclosed.contains(.horizontalRule))
+    }
+
+    @Test func incompleteTableInputStaysReadableWhileStreaming() {
+        #expect(MarkdownParser.parse("| A | B |") == [
+            .paragraph(runs: [MarkdownRun(text: "| A | B |")]),
+        ])
+        #expect(MarkdownParser.parse("| A | B |\n| --- |") == [
+            .paragraph(runs: [MarkdownRun(text: "| A | B |\n| --- |")]),
+        ])
+        #expect(MarkdownParser.parse("| A | B |\n| --- | --- |") == [
+            .table(
+                header: [
+                    [MarkdownRun(text: "A")],
+                    [MarkdownRun(text: "B")],
+                ],
+                rows: [],
+                alignments: [.none, .none]
+            ),
+        ])
+        // A row still streaming keeps its seen cell and pads missing cells.
+        #expect(MarkdownParser.parse("| A | B |\n| --- | --- |\n| 1 |") == [
+            .table(
+                header: [
+                    [MarkdownRun(text: "A")],
+                    [MarkdownRun(text: "B")],
+                ],
+                rows: [
+                    [[MarkdownRun(text: "1")], []],
+                ],
+                alignments: [.none, .none]
+            ),
+        ])
+        // Extra cells are preserved by expanding columns rather than dropped.
+        #expect(MarkdownParser.parse("| A | B |\n| --- | --- |\n| 1 | 2 | 3 |") == [
+            .table(
+                header: [
+                    [MarkdownRun(text: "A")],
+                    [MarkdownRun(text: "B")],
+                    [],
+                ],
+                rows: [
+                    [
+                        [MarkdownRun(text: "1")],
+                        [MarkdownRun(text: "2")],
+                        [MarkdownRun(text: "3")],
+                    ],
+                ],
+                alignments: [.none, .none, .none]
+            ),
+        ])
+
+        let sample = #"""
+        Before
+
+        | Name | Value |
+        | --- | --- |
+        | **Area** | $x^2$ |
+        | Plain | two |
+
+        ---
+
+        After
+        """#
+        let characters = Array(sample)
+        for length in 0...characters.count {
+            let prefix = String(characters[0..<length])
+            let blocks = MarkdownParser.parse(prefix)
+            if !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                #expect(!blocks.isEmpty, "prefix of length \(length) produced no blocks")
+            }
+        }
+        let complete = MarkdownParser.parse(sample)
+        #expect(complete.contains(.horizontalRule))
+        #expect(complete.contains { block in
+            if case .table(_, let rows, _) = block {
+                return rows.count == 2
+            }
+            return false
+        })
+    }
+
     // MARK: - Inline parsing
 
     @Test func unbalancedMarkersStayLiteral() {
