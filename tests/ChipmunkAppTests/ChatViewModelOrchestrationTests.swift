@@ -15,69 +15,192 @@ private struct InjectedStoreError: Error, LocalizedError {
     var errorDescription: String? { "injected store failure" }
 }
 
+/// Lock-protected pause/failure gate so test teardown can cancel pending and
+/// active gates synchronously, even when an operation has not reached the
+/// gate yet or a test failed before its normal release point.
+private final class GateControl: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pauseBefore: String?
+    private var pauseBeforeSkip = 0
+    private var pauseAfter: String?
+    private var failNextOperation: String?
+    private var pausedOperation: String?
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+    private var terminated = false
+
+    func pauseBeforeNext(_ operation: String, skip: Int) {
+        lock.lock(); defer { lock.unlock() }
+        pauseBefore = operation
+        pauseBeforeSkip = skip
+    }
+
+    func pauseAfterNext(_ operation: String) {
+        lock.lock(); defer { lock.unlock() }
+        pauseAfter = operation
+    }
+
+    func failNext(_ operation: String) {
+        lock.lock(); defer { lock.unlock() }
+        failNextOperation = operation
+    }
+
+    var currentPausedOperation: String? {
+        lock.lock(); defer { lock.unlock() }
+        return pausedOperation
+    }
+
+    var hasPendingPause: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return pauseBefore != nil || pauseAfter != nil || failNextOperation != nil
+    }
+
+    func consumeFailure(_ operation: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard failNextOperation == operation else { return false }
+        failNextOperation = nil
+        return true
+    }
+
+    func ensureRunning() throws {
+        lock.lock()
+        let stopped = terminated
+        lock.unlock()
+        if stopped { throw CancellationError() }
+    }
+
+    /// Clear pending configuration as well as resuming an active pause. If
+    /// teardown wins the race before an operation reaches the gate, that later
+    /// operation must proceed rather than parking on an orphaned gate.
+    func releaseAll() {
+        lock.lock()
+        pauseBefore = nil
+        pauseBeforeSkip = 0
+        pauseAfter = nil
+        failNextOperation = nil
+        pausedOperation = nil
+        let continuation = releaseContinuation
+        releaseContinuation = nil
+        lock.unlock()
+        continuation?.resume()
+    }
+
+    /// Permanently stop the gate during fixture teardown, releasing any
+    /// paused operation and making later store calls fail promptly instead
+    /// of touching a directory that has already been removed.
+    func terminate() {
+        lock.lock()
+        terminated = true
+        pauseBefore = nil
+        pauseBeforeSkip = 0
+        pauseAfter = nil
+        failNextOperation = nil
+        pausedOperation = nil
+        let continuation = releaseContinuation
+        releaseContinuation = nil
+        lock.unlock()
+        continuation?.resume()
+    }
+
+    private func beginPauseIfNeeded(_ operation: String, after: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var shouldPause = false
+        if after {
+            if pauseAfter == operation {
+                pauseAfter = nil
+                shouldPause = true
+            }
+        } else if pauseBefore == operation {
+            if pauseBeforeSkip > 0 {
+                pauseBeforeSkip -= 1
+            } else {
+                pauseBefore = nil
+                pauseBeforeSkip = 0
+                shouldPause = true
+            }
+        }
+        if shouldPause {
+            pausedOperation = operation
+        }
+        return shouldPause
+    }
+
+    private func installContinuation(
+        _ continuation: CheckedContinuation<Void, Never>, for operation: String
+    ) {
+        lock.lock()
+        if pausedOperation == operation {
+            releaseContinuation = continuation
+            lock.unlock()
+        } else {
+            // Teardown released the gate between marking it paused and
+            // installing the continuation: do not suspend.
+            lock.unlock()
+            continuation.resume()
+        }
+    }
+
+    func pauseIfNeeded(_ operation: String, after: Bool) async {
+        guard beginPauseIfNeeded(operation, after: after) else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            installContinuation(continuation, for: operation)
+        }
+    }
+}
+
 /// Session store wrapper that can deterministically pause one chosen store
 /// operation before or after it executes, fail one chosen operation, and
 /// count rejected stale writes, so tests can control setup and refresh timing.
 private actor GatedSessionStore: SessionStoring {
     private let base: SessionStore
-    private var pauseBefore: String?
-    private var pauseBeforeSkip = 0
-    private var pauseAfter: String?
-    private var failNextOperation: String?
-    private(set) var pausedOperation: String?
+    private let gate = GateControl()
     private(set) var completedListSessions = 0
     private(set) var finishedAppendUserMessages = 0
     private(set) var finishedAppendMessages = 0
     private(set) var finishedCreates = 0
     private(set) var conflictCount = 0
-    private var releaseContinuation: CheckedContinuation<Void, Never>?
 
     init(base: SessionStore) {
         self.base = base
     }
 
     func pauseBeforeNext(_ operation: String, skip: Int = 0) {
-        pauseBefore = operation
-        pauseBeforeSkip = skip
+        gate.pauseBeforeNext(operation, skip: skip)
     }
 
     func pauseAfterNext(_ operation: String) {
-        pauseAfter = operation
+        gate.pauseAfterNext(operation)
     }
 
     func failNext(_ operation: String) {
-        failNextOperation = operation
+        gate.failNext(operation)
+    }
+
+    var pausedOperation: String? {
+        gate.currentPausedOperation
+    }
+
+    var hasPendingPause: Bool {
+        gate.hasPendingPause
+    }
+
+    /// Callable synchronously from teardown so no gate survives a failed test.
+    nonisolated func cancelPendingWork() {
+        gate.terminate()
     }
 
     func releasePause() {
-        pausedOperation = nil
-        let continuation = releaseContinuation
-        releaseContinuation = nil
-        continuation?.resume()
+        gate.releaseAll()
     }
 
-    private func pauseIfNeeded(_ operation: String, after: Bool) async {
-        if after {
-            guard pauseAfter == operation else { return }
-            pauseAfter = nil
-        } else {
-            guard pauseBefore == operation else { return }
-            if pauseBeforeSkip > 0 {
-                pauseBeforeSkip -= 1
-                return
-            }
-            pauseBefore = nil
-            pauseBeforeSkip = 0
-        }
-        pausedOperation = operation
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            releaseContinuation = continuation
-        }
+    private func pauseIfNeeded(_ operation: String, after: Bool) async throws {
+        try gate.ensureRunning()
+        await gate.pauseIfNeeded(operation, after: after)
+        try gate.ensureRunning()
     }
 
     private func failIfNeeded(_ operation: String) throws {
-        guard failNextOperation == operation else { return }
-        failNextOperation = nil
+        try gate.ensureRunning()
+        guard gate.consumeFailure(operation) else { return }
         throw InjectedStoreError()
     }
 
@@ -89,17 +212,17 @@ private actor GatedSessionStore: SessionStoring {
     }
 
     func listSessions() async throws -> [SessionSummary] {
-        await pauseIfNeeded("listSessions", after: false)
+        try await pauseIfNeeded("listSessions", after: false)
         let result = try await base.listSessions()
-        await pauseIfNeeded("listSessions", after: true)
+        try await pauseIfNeeded("listSessions", after: true)
         completedListSessions += 1
         return result
     }
 
     func load(id: String) async throws -> Session {
-        await pauseIfNeeded("load", after: false)
+        try await pauseIfNeeded("load", after: false)
         let result = try await base.load(id: id)
-        await pauseIfNeeded("load", after: true)
+        try await pauseIfNeeded("load", after: true)
         return result
     }
 
@@ -111,22 +234,22 @@ private actor GatedSessionStore: SessionStoring {
         title: String, model: String?, lease: SessionWriteLease?
     ) async throws -> Session {
         defer { finishedCreates += 1 }
-        await pauseIfNeeded("create", after: false)
+        try await pauseIfNeeded("create", after: false)
         let result = try await base.create(title: title, model: model, lease: lease)
-        await pauseIfNeeded("create", after: true)
+        try await pauseIfNeeded("create", after: true)
         return result
     }
 
     func save(_ session: Session) async throws {
-        await pauseIfNeeded("save", after: false)
+        try await pauseIfNeeded("save", after: false)
         try await base.save(session)
-        await pauseIfNeeded("save", after: true)
+        try await pauseIfNeeded("save", after: true)
     }
 
     func delete(id: String) async throws {
-        await pauseIfNeeded("delete", after: false)
+        try await pauseIfNeeded("delete", after: false)
         try await base.delete(id: id)
-        await pauseIfNeeded("delete", after: true)
+        try await pauseIfNeeded("delete", after: true)
     }
 
     func appendMessage(_ message: ChatMessage, to session: Session) async throws -> Session {
@@ -137,11 +260,11 @@ private actor GatedSessionStore: SessionStoring {
         _ message: ChatMessage, to session: Session, lease: SessionWriteLease?
     ) async throws -> Session {
         defer { finishedAppendMessages += 1 }
-        await pauseIfNeeded("appendMessage", after: false)
+        try await pauseIfNeeded("appendMessage", after: false)
         try failIfNeeded("appendMessage")
         do {
             let result = try await base.appendMessage(message, to: session, lease: lease)
-            await pauseIfNeeded("appendMessage", after: true)
+            try await pauseIfNeeded("appendMessage", after: true)
             return result
         } catch {
             noteIfConflict(error)
@@ -157,13 +280,13 @@ private actor GatedSessionStore: SessionStoring {
         to session: Session, content: String, lease: SessionWriteLease?
     ) async throws -> Session {
         defer { finishedAppendUserMessages += 1 }
-        await pauseIfNeeded("appendUserMessage", after: false)
+        try await pauseIfNeeded("appendUserMessage", after: false)
         try failIfNeeded("appendUserMessage")
         do {
             let result = try await base.appendUserMessage(
                 to: session, content: content, lease: lease
             )
-            await pauseIfNeeded("appendUserMessage", after: true)
+            try await pauseIfNeeded("appendUserMessage", after: true)
             return result
         } catch {
             noteIfConflict(error)
@@ -180,13 +303,13 @@ private actor GatedSessionStore: SessionStoring {
     func appendAssistantMessage(
         to session: Session, content: String, state: MessageState, lease: SessionWriteLease?
     ) async throws -> Session {
-        await pauseIfNeeded("appendAssistantMessage", after: false)
+        try await pauseIfNeeded("appendAssistantMessage", after: false)
         try failIfNeeded("appendAssistantMessage")
         do {
             let result = try await base.appendAssistantMessage(
                 to: session, content: content, state: state, lease: lease
             )
-            await pauseIfNeeded("appendAssistantMessage", after: true)
+            try await pauseIfNeeded("appendAssistantMessage", after: true)
             return result
         } catch {
             noteIfConflict(error)
@@ -195,9 +318,9 @@ private actor GatedSessionStore: SessionStoring {
     }
 
     func rename(_ session: Session, title: String) async throws -> Session {
-        await pauseIfNeeded("rename", after: false)
+        try await pauseIfNeeded("rename", after: false)
         let result = try await base.rename(session, title: title)
-        await pauseIfNeeded("rename", after: true)
+        try await pauseIfNeeded("rename", after: true)
         return result
     }
 }
@@ -444,6 +567,7 @@ private final class OrchestrationFixture {
     let gatedStore: GatedSessionStore
     let stub: ChatStub
     let urlSession: URLSession
+    let client: OMLXClient
     let viewModel: ChatViewModel
 
     init(responses: [ScriptedResponse]) {
@@ -474,12 +598,23 @@ private final class OrchestrationFixture {
         self.gatedStore = gatedStore
         self.stub = stub
         self.urlSession = session
+        self.client = client
         self.viewModel = viewModel
+    }
+
+    /// Build a fresh view model/store pair over the same on-disk directory,
+    /// simulating an app relaunch while reusing the scripted transport.
+    func relaunchedViewModel() -> ChatViewModel {
+        let freshStore = SessionStore(directory: directory)
+        return ChatViewModel(store: freshStore, client: client, autoLoad: false)
     }
 
     func cleanup() {
         viewModel.stop()
-        Task { await gatedStore.releasePause() }
+        // Synchronous teardown cancels pending and active gates before any
+        // fixture state disappears, so a failed test cannot leave a gated
+        // operation parked forever.
+        gatedStore.cancelPendingWork()
         ChatStubURLProtocol.release(id: id)
         urlSession.invalidateAndCancel()
         ChatStubURLProtocol.unregister(id: id)
@@ -516,6 +651,41 @@ private func waitUntilAsync(
             throw TestTimeoutError(description: "timed out waiting for \(description)")
         }
         try await Task.sleep(nanoseconds: 2_000_000)
+    }
+}
+
+private final class CompletionFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completed = false
+
+    func markCompleted() {
+        lock.lock(); completed = true; lock.unlock()
+    }
+
+    var isCompleted: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return completed
+    }
+}
+
+private final class SwitchablePermissionSetter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var failing = false
+
+    func setFailing(_ value: Bool) {
+        lock.lock(); failing = value; lock.unlock()
+    }
+
+    func setPermissions(path: String, permissions: Int) throws {
+        lock.lock()
+        let shouldFail = failing
+        lock.unlock()
+        if shouldFail {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try FileManager.default.setAttributes(
+            [.posixPermissions: permissions], ofItemAtPath: path
+        )
     }
 }
 
@@ -1826,5 +1996,214 @@ struct ChatViewModelOrchestrationTests {
         let finalB = try await fx.store.load(id: sessionB.id)
         #expect(finalA.messages.count == 4)
         #expect(finalB.messages.count == 4)
+    }
+
+    @Test func cancelPendingWorkClearsPendingGateAndCancelsLaterOperations() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chipmunk-gate-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let gated = GatedSessionStore(base: SessionStore(directory: dir))
+        await gated.pauseBeforeNext("listSessions")
+        gated.cancelPendingWork()
+        let pending = await gated.hasPendingPause
+        #expect(!pending)
+        do {
+            _ = try await gated.listSessions()
+            Issue.record("expected teardown-cancelled gate to reject later work")
+        } catch is CancellationError {
+            // expected
+        }
+    }
+
+    @Test func cancelPendingWorkReleasesActiveGate() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chipmunk-gate-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let gated = GatedSessionStore(base: SessionStore(directory: dir))
+        let finished = CompletionFlag()
+        await gated.pauseBeforeNext("listSessions")
+        let operation = Task {
+            do {
+                _ = try await gated.listSessions()
+            } catch {
+                // Teardown cancellation or cancellation from the gate unwinds.
+            }
+            finished.markCompleted()
+        }
+        defer {
+            gated.cancelPendingWork()
+            operation.cancel()
+        }
+        try await waitUntilAsync("operation pauses at gate") {
+            await gated.pausedOperation == "listSessions"
+        }
+        gated.cancelPendingWork()
+        try await waitUntilAsync("released operation finishes") {
+            finished.isCompleted
+        }
+        #expect(finished.isCompleted)
+        let pausedAfterCancel = await gated.pausedOperation
+        #expect(pausedAfterCancel == nil)
+    }
+
+    @Test func sessionListPermissionFailureKeepsSidebarAndReportsError() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chipmunk-list-error-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let permissions = SwitchablePermissionSetter()
+        let store = SessionStore(directory: dir) { path, value in
+            try permissions.setPermissions(path: path, permissions: value)
+        }
+        let session = try await store.create(title: "Visible", model: "Test")
+        let viewModel = ChatViewModel(store: store, autoLoad: false)
+
+        await viewModel.refreshSessions()
+        #expect(viewModel.sessions.map(\.id) == [session.id])
+        #expect(viewModel.statusMessage.isEmpty)
+
+        permissions.setFailing(true)
+        await viewModel.refreshSessions()
+        #expect(viewModel.sessions.map(\.id) == [session.id])
+        #expect(viewModel.statusMessage.hasPrefix("Could not load sessions:"))
+        #expect(viewModel.statusMessage.contains("owner-only permissions"))
+
+        permissions.setFailing(false)
+        await viewModel.refreshSessions()
+        #expect(viewModel.sessions.map(\.id) == [session.id])
+    }
+
+    @Test func createListSelectRenameAndConfirmedDeleteWorkflow() async throws {
+        let fx = OrchestrationFixture(responses: [])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        await viewModel.newSession()
+        let first = try #require(viewModel.current)
+        #expect(viewModel.sessions.map(\.id) == [first.id])
+        #expect(first.model == "stub-model")
+        #expect(viewModel.selectedModel == "stub-model")
+
+        await viewModel.newSession()
+        let second = try #require(viewModel.current)
+        #expect(second.id != first.id)
+        #expect(Set(viewModel.sessions.map(\.id)) == Set([first.id, second.id]))
+
+        // Select an existing conversation.
+        await viewModel.openSession(id: first.id)
+        #expect(viewModel.current?.id == first.id)
+
+        // Rename through the alert flow and verify sidebar + disk agree.
+        viewModel.requestRename(id: first.id)
+        #expect(viewModel.showRenameAlert)
+        #expect(viewModel.renameText == "New session")
+        viewModel.renameText = "Renamed Alpha"
+        viewModel.confirmRename()
+        try await waitUntil("rename applies to current session and sidebar") {
+            viewModel.current?.id == first.id
+                && viewModel.current?.title == "Renamed Alpha"
+                && viewModel.sessions.first(where: { $0.id == first.id })?.title == "Renamed Alpha"
+        }
+        #expect(try await fx.store.load(id: first.id).title == "Renamed Alpha")
+
+        // Requesting delete opens confirmation but must not remove data until
+        // the destructive action is confirmed.
+        viewModel.requestDelete(id: second.id)
+        #expect(viewModel.showDeleteConfirm)
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(try await fx.store.load(id: second.id).id == second.id)
+        #expect(viewModel.sessions.count == 2)
+
+        await viewModel.openSession(id: second.id)
+        #expect(viewModel.current?.id == second.id)
+        viewModel.requestDelete(id: second.id)
+        viewModel.confirmDelete()
+        try await waitUntil("confirmed delete removes session and opens remaining") {
+            viewModel.sessions.map(\.id) == [first.id]
+                && viewModel.current?.id == first.id
+        }
+        do {
+            _ = try await fx.store.load(id: second.id)
+            Issue.record("expected deleted session to be gone")
+        } catch let error as SessionStoreError {
+            guard case .notFound(let id) = error, id == second.id else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+        }
+        let remaining = try await fx.store.load(id: first.id)
+        #expect(remaining.title == "Renamed Alpha")
+        #expect(remaining.model == "stub-model")
+    }
+
+    @Test func twoConversationsSurviveRestartIncludingInterruptedPartialReply() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer one"])),
+            ScriptedResponse(body: SSE.stalledPartial("partial two"), stall: true),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.selectedModel = "model-one"
+        #expect(viewModel.send("question one"))
+        try await waitUntil("first conversation completes") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.content == "answer one"
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        let firstID = try #require(viewModel.current?.id)
+
+        viewModel.selectedModel = "model-two"
+        await viewModel.newSession()
+        let secondID = try #require(viewModel.current?.id)
+        #expect(secondID != firstID)
+        #expect(viewModel.current?.model == "model-two")
+
+        #expect(viewModel.send("question two"))
+        try await waitUntil("second reply streams") {
+            viewModel.isStreaming && viewModel.draftReply == "partial two"
+        }
+        viewModel.stop()
+        try await waitUntil("stopped second reply saved as interrupted") {
+            !viewModel.isStreaming
+                && viewModel.current?.id == secondID
+                && viewModel.current?.messages.count == 2
+                && viewModel.current?.messages.last?.content == "partial two"
+                && viewModel.current?.messages.last?.state == .interrupted
+        }
+
+        // Fresh store + fresh view model simulate restarting the app.
+        let reloaded = fx.relaunchedViewModel()
+        await reloaded.loadAll()
+        #expect(reloaded.sessions.count == 2)
+        #expect(Set(reloaded.sessions.map(\.id)) == Set([firstID, secondID]))
+        #expect(reloaded.current?.id == secondID)
+        #expect(reloaded.selectedModel == "model-two")
+        #expect(reloaded.current?.messages.map(\.position) == [1, 2])
+        #expect(reloaded.current?.messages.map(\.role) == [.user, .assistant])
+        #expect(reloaded.current?.messages.map(\.content) == ["question two", "partial two"])
+        #expect(reloaded.current?.messages.map(\.state) == [.complete, .interrupted])
+
+        // Reopening the other conversation restores its own model and
+        // transcript without resubmitting anything to the model server.
+        let requestsBeforeOpen = fx.stub.requestCount
+        await reloaded.openSession(id: firstID)
+        #expect(reloaded.current?.id == firstID)
+        #expect(reloaded.selectedModel == "model-one")
+        #expect(reloaded.current?.messages.map(\.position) == [1, 2])
+        #expect(reloaded.current?.messages.map(\.role) == [.user, .assistant])
+        #expect(reloaded.current?.messages.map(\.content) == ["question one", "answer one"])
+        #expect(reloaded.current?.messages.map(\.state) == [.complete, .complete])
+        #expect(fx.stub.requestCount == requestsBeforeOpen)
+
+        // Disk agrees with both in-memory views after the relaunch.
+        let reopenedStore = SessionStore(directory: fx.directory)
+        let storedFirst = try await reopenedStore.load(id: firstID)
+        let storedSecond = try await reopenedStore.load(id: secondID)
+        #expect(storedFirst.model == "model-one")
+        #expect(storedFirst.messages.map(\.content) == ["question one", "answer one"])
+        #expect(storedSecond.model == "model-two")
+        #expect(storedSecond.messages.map(\.content) == ["question two", "partial two"])
+        #expect(storedSecond.messages.last?.state == .interrupted)
     }
 }
