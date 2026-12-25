@@ -90,6 +90,7 @@ public actor SessionStore {
     private let directory: URL
     private let encoder: JSONEncoder
     private let replaceItem: @Sendable (URL, URL) throws -> Void
+    private let directoryLister: @Sendable (URL) throws -> [String]
     private let permissionSetter: @Sendable (String, Int) throws -> Void
 
     public init(directory: URL) {
@@ -100,6 +101,9 @@ public actor SessionStore {
                     destination, withItemAt: replacement
                 )
             },
+            directoryLister: { directory in
+                try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            },
             permissionSetter: { path, permissions in
                 try FileManager.default.setAttributes(
                     [.posixPermissions: permissions], ofItemAtPath: path
@@ -108,8 +112,9 @@ public actor SessionStore {
         )
     }
 
-    /// Internal seams for tests that need to verify permission and rollback
-    /// failures are surfaced instead of silently ignored.
+    /// Internal seams for tests that need to verify permission, rollback,
+    /// and directory-enumeration failures are surfaced instead of silently
+    /// ignored.
     init(
         directory: URL,
         replaceItem: @escaping @Sendable (URL, URL) throws -> Void = { destination, replacement in
@@ -117,10 +122,14 @@ public actor SessionStore {
                 destination, withItemAt: replacement
             )
         },
+        directoryLister: @escaping @Sendable (URL) throws -> [String] = { directory in
+            try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        },
         permissionSetter: @escaping @Sendable (String, Int) throws -> Void
     ) {
         self.directory = directory
         self.replaceItem = replaceItem
+        self.directoryLister = directoryLister
         self.permissionSetter = permissionSetter
         let enc = JSONEncoder()
         // Preserve sub-second ordering for rapid session updates and restarts.
@@ -146,7 +155,7 @@ public actor SessionStore {
 
     public func listSessions() throws -> [SessionSummary] {
         try ensureDirectory()
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let files = try directoryLister(directory)
         var summaries: [SessionSummary] = []
         for file in files.sorted() where file.hasSuffix(".json") {
             let session: Session
@@ -237,9 +246,9 @@ public actor SessionStore {
     // MARK: - Backup and restore
 
     /// Snapshot every regular session JSON file to a new directory, including
-    /// corrupt and newer-schema files (byte-for-byte) so nothing in the store
-    /// is silently dropped. The destination must not exist yet, so an existing
-    /// backup is never merged with a newer snapshot.
+    /// hidden, corrupt, and newer-schema files (byte-for-byte) so nothing in
+    /// the store is silently dropped. The destination must not exist yet, so
+    /// an existing backup is never merged with a newer snapshot.
     public func backup(to destination: URL) throws {
         try ensureDirectory()
         let fm = FileManager.default
@@ -268,7 +277,7 @@ public actor SessionStore {
             let files = try fm.contentsOfDirectory(
                 at: directory,
                 includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles]
+                options: []
             )
             for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
             where file.pathExtension == "json" {
@@ -290,10 +299,10 @@ public actor SessionStore {
     /// names satisfy session-ID rules are copied byte-for-byte into the
     /// destination, including corrupt, identity-mismatched, and newer-schema
     /// entries, and reported by category so healthy sessions remain
-    /// accessible. Files with invalid session filenames are copied
-    /// byte-for-byte into a separate sibling quarantine directory
-    /// (`<destination>.quarantine`) and reported there, so they never enter
-    /// the active session directory.
+    /// accessible. Files with invalid session filenames (including hidden
+    /// JSON files) are copied byte-for-byte into a separate sibling quarantine
+    /// directory (`<destination>.quarantine`) and reported there, so they
+    /// never enter the active session directory.
     ///
     /// Quarantine publication and destination publication are separate
     /// renames. Once a quarantine is published it is left in place even if
@@ -344,7 +353,7 @@ public actor SessionStore {
             allFiles = try fm.contentsOfDirectory(
                 at: source,
                 includingPropertiesForKeys: [.isRegularFileKey],
-                options: [.skipsHiddenFiles]
+                options: []
             )
         } catch {
             throw SessionStoreError.restoreFailed(error.localizedDescription)

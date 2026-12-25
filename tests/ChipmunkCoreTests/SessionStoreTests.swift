@@ -257,6 +257,28 @@ struct SessionStoreTests {
         }
     }
 
+    @Test func listSessionsPropagatesDirectoryEnumerationFailure() async throws {
+        let (_, dir) = makeStore()
+        defer { cleanup(dir) }
+        let store = SessionStore(
+            directory: dir,
+            directoryLister: { _ in throw InjectedEnumerationError() },
+            permissionSetter: { path, permissions in
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: permissions], ofItemAtPath: path
+                )
+            }
+        )
+        do {
+            _ = try await store.listSessions()
+            Issue.record("expected listSessions to propagate directory enumeration failure")
+        } catch is InjectedEnumerationError {
+            // expected
+        } catch {
+            Issue.record("wrong error: \(error)")
+        }
+    }
+
     @Test func corruptFileIsPreservedAndSkippedByList() async throws {
         let (store, dir) = makeStore()
         defer { cleanup(dir) }
@@ -817,6 +839,83 @@ struct SessionStoreTests {
         #expect(quarantinedPerms?.intValue == 0o600)
     }
 
+    @Test func backupAndRestoreQuarantinesHiddenInvalidJSONFilename() async throws {
+        let (store, dir) = makeStore()
+        defer { cleanup(dir) }
+        let fm = FileManager.default
+        let root = dir.deletingLastPathComponent()
+        let backupURL = root.appendingPathComponent("chipmunk-hidden-invalid-backup-\(UUID().uuidString)")
+        let restoredURL = root.appendingPathComponent("chipmunk-hidden-invalid-restore-\(UUID().uuidString)")
+        let quarantineURL = root.appendingPathComponent(
+            "\(restoredURL.lastPathComponent).quarantine", isDirectory: true
+        )
+        defer {
+            try? fm.removeItem(at: backupURL)
+            try? fm.removeItem(at: restoredURL)
+            try? fm.removeItem(at: quarantineURL)
+        }
+
+        let healthy = try await store.create(title: "Healthy", model: "Test")
+        let healthyBytes = try Data(
+            contentsOf: dir.appendingPathComponent("\(healthy.id).json")
+        )
+        let hiddenInvalidFilename = ".damaged.json"
+        let hiddenBytes = Data("{\"note\":\"hidden invalid filename\"}".utf8)
+        try hiddenBytes.write(to: dir.appendingPathComponent(hiddenInvalidFilename))
+
+        try await store.backup(to: backupURL)
+        #expect(Set(try fm.contentsOfDirectory(atPath: backupURL.path)) == Set([
+            "\(healthy.id).json", hiddenInvalidFilename,
+        ]))
+        #expect(
+            try Data(contentsOf: backupURL.appendingPathComponent(hiddenInvalidFilename))
+                == hiddenBytes
+        )
+
+        let report = try SessionStore.restore(from: backupURL, to: restoredURL)
+        #expect(report.readableIDs == [healthy.id])
+        #expect(report.quarantinedFilenames == [hiddenInvalidFilename])
+        #expect(
+            report.quarantineDirectory?.standardizedFileURL
+                == quarantineURL.standardizedFileURL
+        )
+        #expect(report.corruptIDs.isEmpty)
+        #expect(report.identityMismatchIDs.isEmpty)
+        #expect(report.unsupportedSchema.isEmpty)
+
+        #expect(
+            try fm.contentsOfDirectory(atPath: restoredURL.path)
+                == ["\(healthy.id).json"]
+        )
+        #expect(
+            !fm.fileExists(
+                atPath: restoredURL.appendingPathComponent(hiddenInvalidFilename).path
+            )
+        )
+        let restored = SessionStore(directory: restoredURL)
+        #expect(try await restored.listSessions().map(\.id) == [healthy.id])
+        #expect(try await restored.load(id: healthy.id).title == "Healthy")
+        #expect(
+            try Data(contentsOf: restoredURL.appendingPathComponent("\(healthy.id).json"))
+                == healthyBytes
+        )
+
+        #expect(
+            try fm.contentsOfDirectory(atPath: quarantineURL.path)
+                == [hiddenInvalidFilename]
+        )
+        let quarantinedFile = quarantineURL.appendingPathComponent(hiddenInvalidFilename)
+        #expect(try Data(contentsOf: quarantinedFile) == hiddenBytes)
+        let quarantinePerms = try fm.attributesOfItem(
+            atPath: quarantineURL.path
+        )[.posixPermissions] as? NSNumber
+        let quarantinedPerms = try fm.attributesOfItem(
+            atPath: quarantinedFile.path
+        )[.posixPermissions] as? NSNumber
+        #expect(quarantinePerms?.intValue == 0o700)
+        #expect(quarantinedPerms?.intValue == 0o600)
+    }
+
     @Test func restoreRecoversAfterInterruptionBetweenQuarantineAndDestinationPublication() async throws {
         let (store, dir) = makeStore()
         defer { cleanup(dir) }
@@ -1143,6 +1242,9 @@ struct SessionStoreTests {
         #expect(reloaded.title == "After")
     }
 }
+
+/// Error thrown by an injected directory-listing seam.
+private struct InjectedEnumerationError: Error {}
 
 /// Move seam that fails once for a chosen destination after recording that
 /// the interruption point was reached.

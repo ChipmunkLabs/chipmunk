@@ -91,12 +91,13 @@ ditto "$BACKUP" "$SESSIONS"
 
 `SessionStore` also provides `backup(to:)` and
 `restore(from:to:)` helpers. Backup snapshots every regular session JSON
-file byte-for-byte, including corrupt, identity-mismatched, invalidly
-named, and newer-schema files. Restore refuses an existing destination.
-Validly named entries are copied byte-for-byte into the destination,
-including corrupt, identity-mismatched, and newer-schema entries, and
-returned in a `SessionRestoreReport` by category. Invalidly named JSON
-files are copied byte-for-byte into a separate sibling
+file byte-for-byte, including hidden, corrupt, identity-mismatched,
+invalidly named, and newer-schema files. Restore refuses an existing
+destination. Validly named entries are copied byte-for-byte into the
+destination, including corrupt, identity-mismatched, and newer-schema
+entries, and returned in a `SessionRestoreReport` by category. Invalidly
+named JSON files (including hidden files such as `.damaged.json`) are
+copied byte-for-byte into a separate sibling
 `<destination>.quarantine` directory and listed in
 `report.quarantinedFilenames`/`report.quarantineDirectory`, so they remain
 available for inspection without entering the active session directory

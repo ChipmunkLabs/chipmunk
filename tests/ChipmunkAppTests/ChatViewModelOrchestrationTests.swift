@@ -689,6 +689,25 @@ private final class SwitchablePermissionSetter: @unchecked Sendable {
     }
 }
 
+private final class SwitchableDirectoryLister: @unchecked Sendable {
+    private let lock = NSLock()
+    private var failing = false
+
+    func setFailing(_ value: Bool) {
+        lock.lock(); failing = value; lock.unlock()
+    }
+
+    func list(_ directory: URL) throws -> [String] {
+        lock.lock()
+        let shouldFail = failing
+        lock.unlock()
+        if shouldFail {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    }
+}
+
 // MARK: - Tests
 
 @MainActor
@@ -2068,6 +2087,37 @@ struct ChatViewModelOrchestrationTests {
         #expect(viewModel.statusMessage.contains("owner-only permissions"))
 
         permissions.setFailing(false)
+        await viewModel.refreshSessions()
+        #expect(viewModel.sessions.map(\.id) == [session.id])
+    }
+
+    @Test func sessionListEnumerationFailureKeepsSidebarAndReportsError() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chipmunk-list-enum-error-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let lister = SwitchableDirectoryLister()
+        let store = SessionStore(
+            directory: dir,
+            directoryLister: { directory in try lister.list(directory) },
+            permissionSetter: { path, value in
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: value], ofItemAtPath: path
+                )
+            }
+        )
+        let session = try await store.create(title: "Visible", model: "Test")
+        let viewModel = ChatViewModel(store: store, autoLoad: false)
+
+        await viewModel.refreshSessions()
+        #expect(viewModel.sessions.map(\.id) == [session.id])
+        #expect(viewModel.statusMessage.isEmpty)
+
+        lister.setFailing(true)
+        await viewModel.refreshSessions()
+        #expect(viewModel.sessions.map(\.id) == [session.id])
+        #expect(viewModel.statusMessage.hasPrefix("Could not load sessions:"))
+
+        lister.setFailing(false)
         await viewModel.refreshSessions()
         #expect(viewModel.sessions.map(\.id) == [session.id])
     }
