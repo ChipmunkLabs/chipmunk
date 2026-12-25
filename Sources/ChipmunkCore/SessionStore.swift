@@ -5,6 +5,10 @@ public enum SessionStoreError: Error, LocalizedError {
     case notFound(String)
     case corrupt(String)
     case unsupportedSchema(String, Int)
+    case backupFailed(String)
+    case restoreFailed(String)
+    case permissionFailed(String, String)
+    case writeOutcomeUncertain(String)
     case conflict(String)
 
     public var errorDescription: String? {
@@ -14,8 +18,56 @@ public enum SessionStoreError: Error, LocalizedError {
         case .corrupt(let id): return "session file is unreadable: \(id)"
         case .unsupportedSchema(let id, let version):
             return "session \(id) uses schema version \(version), newer than supported"
+        case .backupFailed(let reason):
+            return "session backup failed: \(reason)"
+        case .restoreFailed(let reason):
+            return "session restore failed: \(reason)"
+        case .permissionFailed(let path, let reason):
+            return "could not set owner-only permissions on \(path): \(reason)"
+        case .writeOutcomeUncertain(let reason):
+            return "session write outcome is uncertain; final on-disk state may not match the returned error: \(reason)"
         case .conflict(let id): return "session changed while saving: \(id)"
         }
+    }
+}
+
+/// What a restore placed in the fresh session directory. Every regular
+/// `*.json` entry with a valid session filename is copied byte-for-byte:
+/// readable entries load normally, while corrupt, identity-mismatched, and
+/// newer-schema entries are preserved on disk and reported here rather than
+/// rejected or dropped. Invalidly named JSON files are preserved instead in
+/// a separate quarantine directory so they never enter the active sessions.
+public struct SessionRestoreReport: Sendable, Equatable {
+    /// Entries decodable by this build (legacy schemas migrate on first load).
+    public var readableIDs: [String]
+    /// Unreadable entries preserved unchanged for manual recovery/inspection.
+    public var corruptIDs: [String]
+    /// Entries whose readable top-level ID does not match the filename,
+    /// preserved unchanged but rejected by normal session access.
+    public var identityMismatchIDs: [String]
+    /// Newer-schema entries preserved unchanged, keyed by ID to schema version.
+    public var unsupportedSchema: [String: Int]
+    /// Invalidly named JSON files preserved byte-for-byte outside the active
+    /// session directory, listed by original filename.
+    public var quarantinedFilenames: [String]
+    /// Sibling directory containing `quarantinedFilenames`, or `nil` when
+    /// there were no invalidly named entries.
+    public var quarantineDirectory: URL?
+
+    public init(
+        readableIDs: [String] = [],
+        corruptIDs: [String] = [],
+        identityMismatchIDs: [String] = [],
+        unsupportedSchema: [String: Int] = [:],
+        quarantinedFilenames: [String] = [],
+        quarantineDirectory: URL? = nil
+    ) {
+        self.readableIDs = readableIDs
+        self.corruptIDs = corruptIDs
+        self.identityMismatchIDs = identityMismatchIDs
+        self.unsupportedSchema = unsupportedSchema
+        self.quarantinedFilenames = quarantinedFilenames
+        self.quarantineDirectory = quarantineDirectory
     }
 }
 
@@ -31,22 +83,64 @@ public enum SessionStoreError: Error, LocalizedError {
 public actor SessionStore {
     /// Newest session schema this build can read. Files from a newer
     /// schema are refused (and never rewritten) rather than silently
-    /// misread.
+    /// misread. Older schemas are migrated on load and rewritten through
+    /// the same atomic write path.
     public static let supportedSchemaVersion = 1
 
     private let directory: URL
     private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
+    private let replaceItem: @Sendable (URL, URL) throws -> Void
+    private let directoryLister: @Sendable (URL) throws -> [String]
+    private let permissionSetter: @Sendable (String, Int) throws -> Void
 
     public init(directory: URL) {
+        self.init(
+            directory: directory,
+            replaceItem: { destination, replacement in
+                _ = try FileManager.default.replaceItemAt(
+                    destination, withItemAt: replacement
+                )
+            },
+            directoryLister: { directory in
+                try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            },
+            permissionSetter: { path, permissions in
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: permissions], ofItemAtPath: path
+                )
+            }
+        )
+    }
+
+    /// Internal seams for tests that need to verify permission, rollback,
+    /// and directory-enumeration failures are surfaced instead of silently
+    /// ignored.
+    init(
+        directory: URL,
+        replaceItem: @escaping @Sendable (URL, URL) throws -> Void = { destination, replacement in
+            _ = try FileManager.default.replaceItemAt(
+                destination, withItemAt: replacement
+            )
+        },
+        directoryLister: @escaping @Sendable (URL) throws -> [String] = { directory in
+            try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        },
+        permissionSetter: @escaping @Sendable (String, Int) throws -> Void
+    ) {
         self.directory = directory
+        self.replaceItem = replaceItem
+        self.directoryLister = directoryLister
+        self.permissionSetter = permissionSetter
         let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
+        // Preserve sub-second ordering for rapid session updates and restarts.
+        enc.dateEncodingStrategy = .custom { date, encoder in
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var container = encoder.singleValueContainer()
+            try container.encode(formatter.string(from: date))
+        }
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         self.encoder = enc
-        let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
-        self.decoder = dec
     }
 
     /// ~/Library/Application Support/Chipmunk/sessions
@@ -60,11 +154,21 @@ public actor SessionStore {
     // MARK: - CRUD
 
     public func listSessions() throws -> [SessionSummary] {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        try ensureDirectory()
+        let files = try directoryLister(directory)
         var summaries: [SessionSummary] = []
-        for file in files where file.hasSuffix(".json") {
-            guard let session = try? load(id: String(file.dropLast(5))) else { continue }
+        for file in files.sorted() where file.hasSuffix(".json") {
+            let session: Session
+            do {
+                session = try load(id: String(file.dropLast(5)))
+            } catch let error as SessionStoreError {
+                switch error {
+                case .corrupt, .unsupportedSchema, .notFound, .invalidID:
+                    continue
+                default:
+                    throw error
+                }
+            }
             summaries.append(SessionSummary(
                 id: session.id,
                 title: session.title,
@@ -73,26 +177,38 @@ public actor SessionStore {
                 updatedAt: session.updatedAt
             ))
         }
-        summaries.sort { $0.updatedAt > $1.updatedAt }
+        summaries.sort {
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            return $0.id < $1.id
+        }
         return summaries
     }
 
     public func load(id: String) throws -> Session {
+        try ensureDirectory()
         let url = try path(for: id)
         guard let data = try? Data(contentsOf: url) else {
             throw SessionStoreError.notFound(id)
         }
+        let decoded: SessionFileCodec.Decoded
         do {
-            let session = try decoder.decode(Session.self, from: data)
-            guard session.schemaVersion <= Self.supportedSchemaVersion else {
-                throw SessionStoreError.unsupportedSchema(id, session.schemaVersion)
-            }
-            return session
+            decoded = try SessionFileCodec.decode(data: data, id: id)
         } catch let error as SessionStoreError {
             throw error
         } catch {
             throw SessionStoreError.corrupt(id)
         }
+        if decoded.needsRewrite {
+            // Migrate legacy files through the same atomic replace path;
+            // preserve original timestamps so migration does not reorder
+            // the sidebar.
+            try write(decoded.session, updateTimestamp: false)
+        } else {
+            // Existing current-schema files are tightened to owner-only as
+            // they are loaded; a permission failure is an error, not ignored.
+            try setPermissions(0o600, at: url)
+        }
+        return decoded.session
     }
 
     public func create(title: String = "New session", model: String? = nil) throws -> Session {
@@ -112,25 +228,9 @@ public actor SessionStore {
     }
 
     public func save(_ session: Session) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var updated = session
         updated.updatedAt = Date()
-        let data = try encoder.encode(updated)
-        let destination = try path(for: updated.id)
-        let temp = destination.deletingPathExtension().appendingPathExtension("tmp")
-        try data.write(to: temp, options: .atomic)
-        // Replace the destination atomically: a remove-then-move leaves a
-        // window where a crash loses the previous version entirely.
-        do {
-            if FileManager.default.fileExists(atPath: destination.path) {
-                _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp)
-            } else {
-                try FileManager.default.moveItem(at: temp, to: destination)
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            throw error
-        }
+        try write(updated, updateTimestamp: false)
     }
 
     public func delete(id: String) throws {
@@ -139,6 +239,271 @@ public actor SessionStore {
             throw SessionStoreError.notFound(id)
         }
         try FileManager.default.removeItem(at: url)
+        // A leftover temp file is not a session and must not be restored.
+        try? FileManager.default.removeItem(at: temporaryURL(for: url))
+    }
+
+    // MARK: - Backup and restore
+
+    /// Snapshot every regular session JSON file to a new directory, including
+    /// hidden, corrupt, and newer-schema files (byte-for-byte) so nothing in
+    /// the store is silently dropped. The destination must not exist yet, so
+    /// an existing backup is never merged with a newer snapshot.
+    public func backup(to destination: URL) throws {
+        try ensureDirectory()
+        let fm = FileManager.default
+        let source = directory.standardizedFileURL
+        let target = destination.standardizedFileURL
+        guard target.path != source.path,
+              !target.path.hasPrefix(source.path + "/")
+        else {
+            throw SessionStoreError.backupFailed("destination must be outside the session store")
+        }
+        guard !fm.fileExists(atPath: target.path) else {
+            throw SessionStoreError.backupFailed("destination already exists")
+        }
+        let parent = target.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        let stage = parent.appendingPathComponent(
+            ".\(target.lastPathComponent).backup-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        do {
+            try fm.createDirectory(
+                at: stage, withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700]
+            )
+            try setPermissions(0o700, at: stage)
+            let files = try fm.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: []
+            )
+            for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+            where file.pathExtension == "json" {
+                let isRegular = try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile
+                guard isRegular == true else { continue }
+                let copy = stage.appendingPathComponent(file.lastPathComponent)
+                try fm.copyItem(at: file, to: copy)
+                try setPermissions(0o600, at: copy)
+            }
+            try fm.moveItem(at: stage, to: target)
+        } catch {
+            try? fm.removeItem(at: stage)
+            if let error = error as? SessionStoreError { throw error }
+            throw SessionStoreError.backupFailed(error.localizedDescription)
+        }
+    }
+
+    /// Restore a backup into a fresh, non-existent directory. Files whose
+    /// names satisfy session-ID rules are copied byte-for-byte into the
+    /// destination, including corrupt, identity-mismatched, and newer-schema
+    /// entries, and reported by category so healthy sessions remain
+    /// accessible. Files with invalid session filenames (including hidden
+    /// JSON files) are copied byte-for-byte into a separate sibling quarantine
+    /// directory (`<destination>.quarantine`) and reported there, so they
+    /// never enter the active session directory.
+    ///
+    /// Quarantine publication and destination publication are separate
+    /// renames. Once a quarantine is published it is left in place even if
+    /// publishing the destination fails or is interrupted. Retrying the same
+    /// restore recognizes a complete quarantine whose entries match the
+    /// backup byte-for-byte and finishes publishing the destination. An
+    /// existing destination or a quarantine containing different data is
+    /// never overwritten or deleted; restore refuses it and leaves it intact.
+    @discardableResult
+    public static func restore(from backup: URL, to destination: URL) throws -> SessionRestoreReport {
+        try restore(from: backup, to: destination) { source, target in
+            try FileManager.default.moveItem(at: source, to: target)
+        }
+    }
+
+    /// Internal seam so tests can deterministically interrupt publication
+    /// after the quarantine rename and before the destination rename.
+    static func restore(
+        from backup: URL,
+        to destination: URL,
+        moveItem: @escaping @Sendable (URL, URL) throws -> Void
+    ) throws -> SessionRestoreReport {
+        let fm = FileManager.default
+        let source = backup.standardizedFileURL
+        let target = destination.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: source.path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else {
+            throw SessionStoreError.restoreFailed("backup directory not found")
+        }
+        guard target.path != source.path,
+              !target.path.hasPrefix(source.path + "/")
+        else {
+            throw SessionStoreError.restoreFailed("destination must be outside the backup")
+        }
+        guard !fm.fileExists(atPath: target.path) else {
+            throw SessionStoreError.restoreFailed("destination already exists")
+        }
+
+        let parent = target.deletingLastPathComponent()
+        let quarantineURL = parent.appendingPathComponent(
+            "\(target.lastPathComponent).quarantine",
+            isDirectory: true
+        )
+        let allFiles: [URL]
+        do {
+            allFiles = try fm.contentsOfDirectory(
+                at: source,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: []
+            )
+        } catch {
+            throw SessionStoreError.restoreFailed(error.localizedDescription)
+        }
+        let jsonFiles = allFiles.filter { file in
+            file.pathExtension == "json"
+                && (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let validFiles = jsonFiles.filter {
+            SessionStore.isValidSessionID(
+                $0.deletingPathExtension().lastPathComponent
+            )
+        }
+        let invalidFiles = jsonFiles.filter {
+            !SessionStore.isValidSessionID(
+                $0.deletingPathExtension().lastPathComponent
+            )
+        }
+        let needsQuarantine = !invalidFiles.isEmpty
+        var quarantineAlreadyPublished = false
+        if needsQuarantine, fm.fileExists(atPath: quarantineURL.path) {
+            // A prior attempt may have stopped after publishing quarantine
+            // but before publishing the active destination. Reuse it only
+            // when it exactly matches this backup; never alter user data.
+            guard Self.quarantine(quarantineURL, matches: invalidFiles) else {
+                throw SessionStoreError.restoreFailed(
+                    "quarantine destination already exists: \(quarantineURL.path)"
+                )
+            }
+            quarantineAlreadyPublished = true
+        }
+
+        let stage = parent.appendingPathComponent(
+            ".\(target.lastPathComponent).restore-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        let quarantineStage: URL? = needsQuarantine && !quarantineAlreadyPublished
+            ? parent.appendingPathComponent(
+                ".\(target.lastPathComponent).quarantine-\(UUID().uuidString)",
+                isDirectory: true
+            )
+            : nil
+        do {
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            try fm.createDirectory(
+                at: stage, withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700]
+            )
+            try fm.setAttributes(
+                [.posixPermissions: 0o700], ofItemAtPath: stage.path
+            )
+            var report = SessionRestoreReport()
+            for file in validFiles {
+                let id = file.deletingPathExtension().lastPathComponent
+                let copy = stage.appendingPathComponent(file.lastPathComponent)
+                try fm.copyItem(at: file, to: copy)
+                try fm.setAttributes(
+                    [.posixPermissions: 0o600], ofItemAtPath: copy.path
+                )
+                let kind = try SessionFileCodec.classifyForRestore(
+                    data: Data(contentsOf: copy), id: id
+                )
+                switch kind {
+                case .readable:
+                    report.readableIDs.append(id)
+                case .corrupt:
+                    report.corruptIDs.append(id)
+                case .identityMismatch:
+                    report.identityMismatchIDs.append(id)
+                case .unsupportedSchema(let version):
+                    report.unsupportedSchema[id] = version
+                }
+            }
+            if let quarantineStage {
+                try fm.createDirectory(
+                    at: quarantineStage, withIntermediateDirectories: false,
+                    attributes: [.posixPermissions: 0o700]
+                )
+                try fm.setAttributes(
+                    [.posixPermissions: 0o700], ofItemAtPath: quarantineStage.path
+                )
+                for file in invalidFiles {
+                    let copy = quarantineStage.appendingPathComponent(file.lastPathComponent)
+                    try fm.copyItem(at: file, to: copy)
+                    try fm.setAttributes(
+                        [.posixPermissions: 0o600], ofItemAtPath: copy.path
+                    )
+                }
+                try moveItem(quarantineStage, quarantineURL)
+            }
+            if needsQuarantine {
+                // Report the preserved quarantine whether it was reused from
+                // an interrupted attempt or just published now.
+                report.quarantinedFilenames = invalidFiles.map(\.lastPathComponent)
+                report.quarantineDirectory = quarantineURL
+            }
+            try moveItem(stage, target)
+            return report
+        } catch {
+            try? fm.removeItem(at: stage)
+            if let quarantineStage { try? fm.removeItem(at: quarantineStage) }
+            if let error = error as? SessionStoreError { throw error }
+            throw SessionStoreError.restoreFailed(error.localizedDescription)
+        }
+    }
+
+    /// True only when an existing quarantine directory has exactly the
+    /// expected invalidly named files, each a regular file byte-for-byte
+    /// identical to the backup entry. Existing data is never modified.
+    private static func quarantine(
+        _ quarantineURL: URL, matches expectedFiles: [URL]
+    ) -> Bool {
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(
+            atPath: quarantineURL.path, isDirectory: &isDirectory
+        ), isDirectory.boolValue else {
+            return false
+        }
+        let existingFiles: [URL]
+        do {
+            existingFiles = try fm.contentsOfDirectory(
+                at: quarantineURL,
+                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                options: []
+            )
+        } catch {
+            return false
+        }
+        let expectedNames = expectedFiles.map(\.lastPathComponent).sorted()
+        let existingNames = existingFiles.map(\.lastPathComponent).sorted()
+        guard expectedNames == existingNames else { return false }
+        for expected in expectedFiles {
+            let existing = quarantineURL.appendingPathComponent(
+                expected.lastPathComponent
+            )
+            guard let values = try? existing.resourceValues(
+                forKeys: [.isRegularFileKey, .isSymbolicLinkKey]
+            ), values.isRegularFile == true, values.isSymbolicLink != true
+            else {
+                return false
+            }
+            guard let expectedData = try? Data(contentsOf: expected),
+                  let existingData = try? Data(contentsOf: existing),
+                  expectedData == existingData
+            else {
+                return false
+            }
+        }
+        return true
     }
 
     // MARK: - Message helpers (persist the whole session, return updated copy)
@@ -147,7 +512,9 @@ public actor SessionStore {
     /// if the stored session still matches that snapshot. A stale snapshot
     /// (for example a stopped setup write racing with a newer action) is
     /// rejected with `conflict` instead of overwriting newer transcript
-    /// state.
+    /// state. Re-appending a message ID that is already stored with the same
+    /// role/content/state returns the stored session unchanged, so retried
+    /// saves cannot duplicate a reply.
     public func appendMessage(_ message: ChatMessage, to session: Session) throws -> Session {
         try appendMessage(message, to: session, lease: nil)
     }
@@ -156,7 +523,19 @@ public actor SessionStore {
         _ message: ChatMessage, to session: Session, lease: SessionWriteLease?
     ) throws -> Session {
         try ensureWritable(lease)
-        try ensureUnchanged(session)
+        let current = try load(id: session.id)
+        if let existing = current.messages.first(where: { $0.id == message.id }) {
+            guard existing.role == message.role,
+                  existing.content == message.content,
+                  existing.state == message.state
+            else {
+                throw SessionStoreError.conflict(session.id)
+            }
+            return current
+        }
+        guard matches(current, snapshot: session) else {
+            throw SessionStoreError.conflict(session.id)
+        }
         var updated = session
         var appended = message
         appended.position = updated.nextEvent
@@ -226,12 +605,15 @@ public actor SessionStore {
     /// session (next event position, title, or message identities).
     private func ensureUnchanged(_ session: Session) throws {
         let current = try load(id: session.id)
-        guard current.nextEvent == session.nextEvent,
-              current.title == session.title,
-              current.messages.map(\.id) == session.messages.map(\.id)
-        else {
+        guard matches(current, snapshot: session) else {
             throw SessionStoreError.conflict(session.id)
         }
+    }
+
+    private func matches(_ current: Session, snapshot: Session) -> Bool {
+        current.nextEvent == snapshot.nextEvent
+            && current.title == snapshot.title
+            && current.messages.map(\.id) == snapshot.messages.map(\.id)
     }
 
     public func rename(_ session: Session, title: String) throws -> Session {
@@ -246,14 +628,279 @@ public actor SessionStore {
 
     // MARK: - Helpers
 
+    private func write(_ session: Session, updateTimestamp: Bool) throws {
+        guard session.schemaVersion >= 0 else {
+            throw SessionStoreError.corrupt(session.id)
+        }
+        guard session.schemaVersion <= Self.supportedSchemaVersion else {
+            throw SessionStoreError.unsupportedSchema(session.id, session.schemaVersion)
+        }
+        try ensureDirectory()
+        var normalized = session
+        normalized.schemaVersion = Self.supportedSchemaVersion
+        if updateTimestamp { normalized.updatedAt = Date() }
+        let data = try encoder.encode(normalized)
+        let destination = try path(for: normalized.id)
+        let temp = temporaryURL(for: destination)
+        let fm = FileManager.default
+        let destinationExisted = fm.fileExists(atPath: destination.path)
+        var rollbackURL: URL?
+        do {
+            if destinationExisted {
+                // Keep the previous version available until the final
+                // permission check succeeds, so a post-replace permission
+                // failure can roll back instead of reporting failure while
+                // leaving the new bytes committed.
+                let rollback = directory.appendingPathComponent(
+                    ".\(normalized.id).rollback-\(UUID().uuidString)"
+                )
+                try fm.copyItem(at: destination, to: rollback)
+                rollbackURL = rollback
+            }
+            try data.write(to: temp, options: .atomic)
+            try setPermissions(0o600, at: temp)
+            // Replace the destination atomically: a remove-then-move leaves a
+            // window where a crash loses the previous version entirely.
+            if destinationExisted {
+                try replaceItem(destination, temp)
+            } else {
+                try fm.moveItem(at: temp, to: destination)
+            }
+        } catch {
+            try? fm.removeItem(at: temp)
+            if let rollbackURL { try? fm.removeItem(at: rollbackURL) }
+            throw error
+        }
+        do {
+            try setPermissions(0o600, at: destination)
+        } catch let permissionError {
+            do {
+                if let rollbackURL {
+                    try replaceItem(destination, rollbackURL)
+                } else {
+                    try fm.removeItem(at: destination)
+                }
+            } catch let rollbackError {
+                let previous = rollbackURL.map {
+                    "previous copy retained at \($0.path)"
+                } ?? "no previous copy existed"
+                throw SessionStoreError.writeOutcomeUncertain(
+                    "\(destination.path): \(permissionError.localizedDescription); "
+                        + "rollback failed: \(rollbackError.localizedDescription); "
+                        + "\(previous)"
+                )
+            }
+            try? fm.removeItem(at: temp)
+            if let rollbackURL { try? fm.removeItem(at: rollbackURL) }
+            throw permissionError
+        }
+        try? fm.removeItem(at: temp)
+        if let rollbackURL { try? fm.removeItem(at: rollbackURL) }
+    }
+
+    private func ensureDirectory() throws {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: directory.path) {
+            try fm.createDirectory(
+                at: directory, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        }
+        // Tighten pre-existing directories too, and surface failure instead of
+        // silently claiming owner-only storage.
+        try setPermissions(0o700, at: directory)
+    }
+
+    private func setPermissions(_ permissions: Int, at url: URL) throws {
+        do {
+            try permissionSetter(url.path, permissions)
+        } catch {
+            throw SessionStoreError.permissionFailed(
+                url.path, error.localizedDescription
+            )
+        }
+    }
+
+    private func temporaryURL(for destination: URL) -> URL {
+        destination.deletingPathExtension().appendingPathExtension("tmp")
+    }
+
+    private static func isValidSessionID(_ id: String) -> Bool {
+        !id.isEmpty
+            && id.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+    }
+
     private func path(for id: String) throws -> URL {
-        // IDs are generated; guard against path traversal anyway.
-        guard !id.isEmpty,
-              id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
-        else {
+        // IDs are generated; guard against path traversal anyway. Restore
+        // validates filenames with this same rule.
+        guard Self.isValidSessionID(id) else {
             throw SessionStoreError.invalidID
         }
         return directory.appendingPathComponent("\(id).json")
+    }
+}
+
+/// Decodes stored session JSON, validates identity/order, and upgrades legacy
+/// schema-version-0 files (or v1 files missing message IDs, such as sessions
+/// written by the Stage-0 Node prototype) to the current shape.
+private enum SessionFileCodec {
+    struct Decoded {
+        var session: Session
+        var needsRewrite: Bool
+    }
+
+    enum RestoreKind {
+        case readable
+        case corrupt
+        case identityMismatch
+        case unsupportedSchema(Int)
+    }
+
+    /// Classify an entry for restore without rejecting recoverable data.
+    /// Malformed entries, mismatched identities, and newer schemas are
+    /// preserved and reported instead of aborting a restore that also
+    /// contains healthy sessions. Normal access still rejects each of them.
+    static func classifyForRestore(data: Data, id: String) throws -> RestoreKind {
+        if let parsed = try? JSONSerialization.jsonObject(with: data),
+           let object = parsed as? [String: Any],
+           let rawID = object["id"] {
+            guard let sessionID = rawID as? String, sessionID == id else {
+                return .identityMismatch
+            }
+        }
+        do {
+            _ = try decode(data: data, id: id)
+            return .readable
+        } catch let error as SessionStoreError {
+            switch error {
+            case .corrupt:
+                return .corrupt
+            case .unsupportedSchema(_, let version):
+                return .unsupportedSchema(version)
+            default:
+                throw error
+            }
+        } catch {
+            return .corrupt
+        }
+    }
+
+    private struct SchemaProbe: Decodable {
+        var schemaVersion: Int?
+    }
+
+    private struct RawSession: Decodable {
+        var id: String?
+        var schemaVersion: Int?
+        var title: String?
+        var model: String?
+        var createdAt: String?
+        var updatedAt: String?
+        var nextEvent: Int?
+        var messages: [RawMessage]?
+    }
+
+    private struct RawMessage: Decodable {
+        var id: UUID?
+        var position: Int?
+        var role: String?
+        var content: String?
+        var state: String?
+        var at: String?
+    }
+
+    static func decode(data: Data, id: String) throws -> Decoded {
+        let decoder = JSONDecoder()
+        let probe: SchemaProbe
+        do {
+            probe = try decoder.decode(SchemaProbe.self, from: data)
+        } catch {
+            throw SessionStoreError.corrupt(id)
+        }
+        let rawVersion = probe.schemaVersion ?? 0
+        guard rawVersion >= 0 else {
+            throw SessionStoreError.corrupt(id)
+        }
+        guard rawVersion <= SessionStore.supportedSchemaVersion else {
+            throw SessionStoreError.unsupportedSchema(id, rawVersion)
+        }
+        let raw: RawSession
+        do {
+            raw = try decoder.decode(RawSession.self, from: data)
+        } catch {
+            throw SessionStoreError.corrupt(id)
+        }
+        guard let sessionID = raw.id, sessionID == id,
+              let title = raw.title,
+              let nextEvent = raw.nextEvent, nextEvent >= 1,
+              let createdAtText = raw.createdAt,
+              let createdAt = parseDate(createdAtText),
+              let updatedAtText = raw.updatedAt,
+              let updatedAt = parseDate(updatedAtText),
+              let rawMessages = raw.messages
+        else {
+            throw SessionStoreError.corrupt(id)
+        }
+
+        var needsRewrite = rawVersion != SessionStore.supportedSchemaVersion
+        var messages: [ChatMessage] = []
+        var seenIDs = Set<UUID>()
+        var previousPosition = 0
+        for rawMessage in rawMessages {
+            guard let position = rawMessage.position, position > previousPosition,
+                  let roleText = rawMessage.role,
+                  let role = MessageRole(rawValue: roleText),
+                  let content = rawMessage.content,
+                  let stateText = rawMessage.state,
+                  let state = MessageState(rawValue: stateText),
+                  let atText = rawMessage.at,
+                  let at = parseDate(atText)
+            else {
+                throw SessionStoreError.corrupt(id)
+            }
+            let messageID: UUID
+            if let existingID = rawMessage.id {
+                messageID = existingID
+            } else {
+                messageID = UUID()
+                needsRewrite = true
+            }
+            guard seenIDs.insert(messageID).inserted else {
+                throw SessionStoreError.corrupt(id)
+            }
+            messages.append(ChatMessage(
+                id: messageID,
+                position: position,
+                role: role,
+                content: content,
+                state: state,
+                at: at
+            ))
+            previousPosition = position
+        }
+        guard nextEvent > previousPosition else {
+            throw SessionStoreError.corrupt(id)
+        }
+        let session = Session(
+            id: sessionID,
+            schemaVersion: SessionStore.supportedSchemaVersion,
+            title: title,
+            model: raw.model,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            nextEvent: nextEvent,
+            messages: messages
+        )
+        return Decoded(session: session, needsRewrite: needsRewrite)
+    }
+
+    private static func parseDate(_ text: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: text) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: text)
     }
 }
 

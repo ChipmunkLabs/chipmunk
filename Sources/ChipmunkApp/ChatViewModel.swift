@@ -122,9 +122,16 @@ final class ChatViewModel: ObservableObject {
     func refreshSessions() async {
         sessionsRefreshEpoch += 1
         let epoch = sessionsRefreshEpoch
-        let list = (try? await store.listSessions()) ?? []
-        guard epoch == sessionsRefreshEpoch else { return }
-        sessions = list
+        do {
+            let list = try await store.listSessions()
+            guard epoch == sessionsRefreshEpoch else { return }
+            sessions = list
+        } catch {
+            // Keep the last known sidebar instead of replacing it with an
+            // empty list when listing fails (for example, a permission error).
+            guard epoch == sessionsRefreshEpoch else { return }
+            statusMessage = "Could not load sessions: \(error.localizedDescription)"
+        }
     }
 
     // MARK: - Sessions
