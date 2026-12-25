@@ -9,6 +9,7 @@ private struct ScriptedResponse: Sendable {
     var status: Int = 200
     var body: String
     var stall: Bool = false
+    var transportFailure: Bool = false
 }
 
 private struct InjectedStoreError: Error, LocalizedError {
@@ -407,6 +408,10 @@ private final class ChatStubURLProtocol: URLProtocol {
             status: 500,
             body: "{\"error\":{\"message\":\"unexpected request\"}}"
         )
+        if response.transportFailure {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
         if response.stall {
             ChatStubURLProtocol.lock.lock()
             ChatStubURLProtocol.live[id, default: []].append(self)
@@ -854,6 +859,11 @@ struct ChatViewModelOrchestrationTests {
                 && viewModel.current?.messages.last?.state == .failed
         }
         #expect(viewModel.canRetryLastReply)
+        #expect(viewModel.errorNotice?.title == "Reply failed")
+        #expect(viewModel.errorNotice?.message.contains("incomplete streaming data") == true)
+        #expect(viewModel.errorNotice?.detail == "1 malformed stream line.")
+        #expect(viewModel.errorNotice?.action == .retryLastReply)
+        #expect(viewModel.statusMessage == "stream contained 1 malformed line(s)")
         #expect(transcript(viewModel) == [
             "user:first prompt:complete",
             "assistant:partial failed:failed",
@@ -872,6 +882,8 @@ struct ChatViewModelOrchestrationTests {
             "assistant:partial failed:failed",
             "assistant:retry answer:complete",
         ])
+        #expect(viewModel.errorNotice == nil)
+        #expect(viewModel.statusMessage == "done")
         #expect(!viewModel.canRetryLastReply)
         let afterRetry = try decodedRequests(fx.stub)
         #expect(afterRetry.count == 2)
@@ -947,13 +959,21 @@ struct ChatViewModelOrchestrationTests {
         try await waitUntil("model guard releases claim") {
             !viewModel.isStreaming && viewModel.statusMessage == "Pick a model first."
         }
+        #expect(viewModel.errorNotice?.title == "Pick a model first")
+        #expect(viewModel.errorNotice?.message.contains("Choose a model") == true)
+        #expect(viewModel.errorNotice?.action == nil)
         #expect(fx.stub.requestCount == 0)
+
+        viewModel.dismissError()
+        #expect(viewModel.errorNotice == nil)
+        #expect(viewModel.statusMessage.isEmpty)
 
         viewModel.selectedModel = "stub-model"
         viewModel.send("second prompt")
         try await waitUntil("second send saved") {
             !viewModel.isStreaming && viewModel.current?.messages.last?.state == .complete
         }
+        #expect(viewModel.errorNotice == nil)
         #expect(fx.stub.requestCount == 1)
         let requests = try decodedRequests(fx.stub)
         #expect(requestLines(requests[0]) == [
@@ -1529,6 +1549,10 @@ struct ChatViewModelOrchestrationTests {
             !viewModel.isStreaming && viewModel.current?.messages.count == 2
                 && viewModel.current?.messages.last?.content == "first answer"
         }
+        #expect(viewModel.errorNotice?.title == "Couldn't save reply")
+        #expect(viewModel.errorNotice?.detail == "injected store failure")
+        #expect(viewModel.errorNotice?.message.contains("next message") == true)
+        #expect(viewModel.statusMessage == "Reply could not be saved: injected store failure")
         let sessionID = try #require(viewModel.current?.id)
         let diskBefore = try await fx.store.load(id: sessionID)
         #expect(storedTranscript(diskBefore) == ["user:first prompt:complete"])
@@ -2085,10 +2109,15 @@ struct ChatViewModelOrchestrationTests {
         #expect(viewModel.sessions.map(\.id) == [session.id])
         #expect(viewModel.statusMessage.hasPrefix("Could not load sessions:"))
         #expect(viewModel.statusMessage.contains("owner-only permissions"))
+        #expect(viewModel.errorNotice?.title == "Couldn't load sessions")
+        #expect(viewModel.errorNotice?.action == .reloadSessions)
+        #expect(viewModel.errorNotice?.detail?.contains("owner-only permissions") == true)
 
         permissions.setFailing(false)
         await viewModel.refreshSessions()
         #expect(viewModel.sessions.map(\.id) == [session.id])
+        #expect(viewModel.errorNotice == nil)
+        #expect(viewModel.statusMessage.isEmpty)
     }
 
     @Test func sessionListEnumerationFailureKeepsSidebarAndReportsError() async throws {
@@ -2185,6 +2214,170 @@ struct ChatViewModelOrchestrationTests {
         let remaining = try await fx.store.load(id: first.id)
         #expect(remaining.title == "Renamed Alpha")
         #expect(remaining.model == "stub-model")
+    }
+
+    @Test func modelListFailureShowsActionableErrorAndClearsAfterRetry() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: "{\"default_model\":\"stub-model\"}"),
+            ScriptedResponse(
+                status: 401,
+                body: "{\"error\":{\"message\":\"Incorrect API key\"}}"
+            ),
+            ScriptedResponse(body: "{\"default_model\":\"stub-model\"}"),
+            ScriptedResponse(body: "{\"data\":[{\"id\":\"stub-model\"}]}"),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        let session = try await fx.store.create(title: "Existing", model: "stub-model")
+
+        await viewModel.refreshConnection()
+        #expect(viewModel.connection == .connected(model: "stub-model"))
+        #expect(viewModel.models.isEmpty)
+        #expect(viewModel.errorNotice?.title == "Couldn't load models")
+        #expect(viewModel.errorNotice?.message.contains("API key") == true)
+        #expect(viewModel.errorNotice?.detail == "HTTP 401")
+        #expect(viewModel.errorNotice?.action == .retryConnection)
+        #expect(viewModel.statusMessage.hasPrefix("Could not list models:"))
+
+        // Opening a session during initial load must not hide the model
+        // discovery error that the composer still needs to explain.
+        await viewModel.openSession(id: session.id)
+        #expect(viewModel.current?.id == session.id)
+        #expect(viewModel.errorNotice?.action == .retryConnection)
+
+        await viewModel.refreshConnection()
+        #expect(viewModel.models.map(\.name) == ["stub-model"])
+        #expect(viewModel.errorNotice == nil)
+        #expect(viewModel.statusMessage.isEmpty)
+    }
+
+    @Test func modelDiscoveryNoticeSurvivesStreamingUntilDismissed() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: "{\"default_model\":\"stub-model\"}"),
+            ScriptedResponse(
+                status: 503,
+                body: "{\"error\":{\"message\":\"model list unavailable\"}}"
+            ),
+            ScriptedResponse(body: SSE.complete(["answer despite stale list"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        await viewModel.refreshConnection()
+        #expect(viewModel.errorNotice?.action == .retryConnection)
+        #expect(viewModel.errorNotice?.detail == "HTTP 503")
+
+        viewModel.send("question")
+        try await waitUntil("reply completes while model list error remains") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(viewModel.errorNotice?.action == .retryConnection)
+        #expect(viewModel.statusMessage == "done")
+
+        viewModel.dismissError()
+        #expect(viewModel.errorNotice == nil)
+        #expect(viewModel.statusMessage.isEmpty)
+    }
+
+    @Test func serverAuthErrorShowsActionableNoticeAndRetryClearsIt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(
+                status: 401,
+                body: "{\"error\":{\"message\":\"Incorrect API key\"}}"
+            ),
+            ScriptedResponse(body: SSE.complete(["answer after retry"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("question")
+        try await waitUntil("failed reply saved") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .failed
+        }
+        #expect(viewModel.errorNotice?.title == "oMLX rejected the request")
+        #expect(viewModel.errorNotice?.message.contains("~/.omlx/settings.json") == true)
+        #expect(viewModel.errorNotice?.detail == "HTTP 401: Incorrect API key")
+        #expect(viewModel.errorNotice?.action == .retryLastReply)
+        #expect(viewModel.statusMessage == "model server returned 401: Incorrect API key")
+
+        viewModel.retryLastReply()
+        try await waitUntil("retry completes") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .complete
+                && viewModel.current?.messages.last?.content == "answer after retry"
+        }
+        #expect(viewModel.errorNotice == nil)
+        #expect(viewModel.statusMessage == "done")
+    }
+
+    @Test func modelFailureNoticesMapNotFoundServerAndTransportErrors() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(
+                status: 404,
+                body: "{\"error\":{\"message\":\"model missing\"}}"
+            ),
+            ScriptedResponse(
+                status: 503,
+                body: "{\"error\":{\"message\":\"model is loading\"}}"
+            ),
+            ScriptedResponse(body: "", transportFailure: true),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("question")
+        try await waitUntil("404 reply failed") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .failed
+        }
+        #expect(viewModel.errorNotice?.title == "Model not found")
+        #expect(viewModel.errorNotice?.message.contains("Choose another model") == true)
+        #expect(viewModel.errorNotice?.detail == "HTTP 404: model missing")
+        #expect(viewModel.errorNotice?.action == .retryLastReply)
+
+        viewModel.retryLastReply()
+        try await waitUntil("503 reply failed") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.count == 3
+                && viewModel.current?.messages.last?.state == .failed
+        }
+        #expect(viewModel.errorNotice?.title == "oMLX server error")
+        #expect(viewModel.errorNotice?.message.contains("Check its logs") == true)
+        #expect(viewModel.errorNotice?.detail == "HTTP 503: model is loading")
+        #expect(viewModel.errorNotice?.action == .retryLastReply)
+
+        viewModel.retryLastReply()
+        try await waitUntil("transport reply failed") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.count == 4
+                && viewModel.current?.messages.last?.state == .failed
+        }
+        #expect(viewModel.errorNotice?.title == "Couldn't reach oMLX")
+        #expect(viewModel.errorNotice?.message.contains("server is running") == true)
+        #expect(viewModel.errorNotice?.detail?.isEmpty == false)
+        #expect(viewModel.errorNotice?.action == .retryLastReply)
+        #expect(viewModel.statusMessage == viewModel.errorNotice?.detail)
+    }
+
+    @Test func incompleteStreamShowsRetryableInterruptedNotice() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.stalledPartial("partial")),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+
+        viewModel.send("question")
+        try await waitUntil("interrupted reply saved") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .interrupted
+        }
+        #expect(viewModel.current?.messages.last?.content == "partial")
+        #expect(viewModel.errorNotice?.title == "Reply interrupted")
+        #expect(viewModel.errorNotice?.message.contains("completion marker") == true)
+        #expect(viewModel.errorNotice?.action == .retryLastReply)
+        #expect(viewModel.statusMessage == "stream ended without completion record")
     }
 
     @Test func twoConversationsSurviveRestartIncludingInterruptedPartialReply() async throws {
