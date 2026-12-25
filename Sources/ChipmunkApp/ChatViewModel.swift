@@ -20,6 +20,12 @@ final class ChatViewModel: ObservableObject {
     @Published var draftPrompt = ""
     @Published var statusMessage = ""
 
+    /// Incremented when the composer should receive keyboard focus, such as
+    /// after a new session is created or the Send button is clicked. The
+    /// view observes this instead of focusing on every session switch so
+    /// sidebar keyboard navigation keeps focus.
+    @Published private(set) var composerFocusRequest = 0
+
     @Published var showRenameAlert = false
     @Published var renameText = ""
     @Published var showDeleteConfirm = false
@@ -134,6 +140,10 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    func requestComposerFocus() {
+        composerFocusRequest += 1
+    }
+
     // MARK: - Sessions
 
     func newSession() async {
@@ -158,6 +168,7 @@ final class ChatViewModel: ObservableObject {
                 return
             }
             current = session
+            requestComposerFocus()
             await refreshSessions()
         } catch {
             guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }

@@ -2127,11 +2127,13 @@ struct ChatViewModelOrchestrationTests {
         defer { fx.cleanup() }
         let viewModel = fx.viewModel
 
+        #expect(viewModel.composerFocusRequest == 0)
         await viewModel.newSession()
         let first = try #require(viewModel.current)
         #expect(viewModel.sessions.map(\.id) == [first.id])
         #expect(first.model == "stub-model")
         #expect(viewModel.selectedModel == "stub-model")
+        #expect(viewModel.composerFocusRequest == 1)
 
         await viewModel.newSession()
         let second = try #require(viewModel.current)

@@ -2,15 +2,23 @@ import SwiftUI
 import ChipmunkCore
 
 /// Layout decisions (reversible, for Donghui's review):
-///   - User messages: right-aligned bubble.
+///   - User messages: right-aligned bubble, capped so long prompts stay readable.
 ///   - Assistant responses: left-aligned rendered Markdown/LaTeX, no surrounding box.
-///   - Model selector lives in the composer; attachment control is a
-///     disabled placeholder until file uploads land.
+///   - Model selector lives in the composer, compact beneath the message field;
+///     attachment control is a disabled placeholder until file uploads land.
+///   - Empty sessions and the no-session state give a direct start action.
 ///   - Connection state is always visible in the sidebar footer.
+///   - Sidebar selection uses a darker blue than the system selection tint so
+///     the selected session's secondary metadata keeps readable contrast.
 struct ContentView: View {
     @ObservedObject var viewModel: ChatViewModel
     @State private var selection: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// Set once when the first session appears so the composer is immediately
+    /// ready for keyboard input without stealing focus on later sidebar moves.
+    @State private var didInitialFocus = false
+    @State private var focusComposerAfterStreaming = false
+    @FocusState private var composerFocused: Bool
     /// Whether the transcript should follow new streaming output. Driven
     /// by scroll geometry via `ScrollFollowState`: following stops when the
     /// reader scrolls up into earlier messages and resumes only when they
@@ -56,6 +64,33 @@ struct ContentView: View {
             if selection != newValue {
                 selection = newValue
             }
+            if !didInitialFocus, newValue != nil {
+                didInitialFocus = true
+                DispatchQueue.main.async {
+                    composerFocused = true
+                }
+            }
+        }
+        .onChange(of: viewModel.composerFocusRequest) { _ in
+            // New Session and Send request focus explicitly; switching
+            // sessions from the sidebar does not steal keyboard focus.
+            if viewModel.isStreaming {
+                // The composer is disabled while a reply streams; focus it
+                // when generation finishes instead of dropping the request.
+                focusComposerAfterStreaming = true
+            } else {
+                focusComposerAfterStreaming = false
+                DispatchQueue.main.async {
+                    composerFocused = true
+                }
+            }
+        }
+        .onChange(of: viewModel.isStreaming) { streaming in
+            guard !streaming, focusComposerAfterStreaming else { return }
+            focusComposerAfterStreaming = false
+            DispatchQueue.main.async {
+                composerFocused = true
+            }
         }
     }
 
@@ -80,6 +115,9 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.bordered)
+            .disabled(viewModel.isStreaming)
+            .help("Create a new session (⌘N)")
+            .accessibilityHint("Creates a blank conversation")
             .padding(.horizontal, 12)
             .padding(.top, 8)
             .padding(.bottom, 8)
@@ -87,12 +125,34 @@ struct ContentView: View {
             List(selection: $selection) {
                 ForEach(viewModel.sessions) { summary in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(summary.title).lineLimit(1)
-                        Text("\(summary.messageCount) msgs · \(summary.model ?? "no model")")
+                        Text(summary.title)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(
+                                selection == summary.id ? Color.white : Color.primary
+                            )
+                        Text(sessionSubtitle(for: summary))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(
+                                selection == summary.id
+                                    ? Color.white.opacity(0.95)
+                                    : Color.readableSecondary
+                            )
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .tag(summary.id)
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(selection == summary.id
+                                  ? Color.accessibleSelection
+                                  : Color.clear)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                    )
+                    .help(sessionHelp(for: summary))
                     .contextMenu {
                         Button("Rename…") { viewModel.requestRename(id: summary.id) }
                         Button("Delete…", role: .destructive) {
@@ -105,17 +165,9 @@ struct ContentView: View {
             // toolbar item competed with the split-view header and got
             // squeezed out in narrow windows.
             Divider()
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(viewModel.connection.isConnected ? .green : .red)
-                    .frame(width: 9, height: 9)
-                Text(viewModel.connection.label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            connectionFooter
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
         }
         .onChange(of: selection) { newValue in
             if let id = newValue {
@@ -148,10 +200,9 @@ struct ContentView: View {
                                         StreamingRow(draft: viewModel.draftReply)
                                     }
                                     if session.messages.isEmpty && !viewModel.isStreaming {
-                                        Text("Send a message to start. Replies stream from your local model.")
-                                            .foregroundStyle(.secondary)
-                                            .frame(maxWidth: .infinity, alignment: .center)
-                                            .padding(.top, 40)
+                                        emptyTranscriptView(
+                                            viewportHeight: Double(viewport.size.height)
+                                        )
                                     }
                                 }
                                 .padding(20)
@@ -223,18 +274,33 @@ struct ContentView: View {
                 composer
                 Text(viewModel.statusMessage)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             }
         } else {
-            VStack {
-                Text("🐿️").font(.system(size: 48))
-                Text("Chipmunk").font(.title)
+            VStack(spacing: 10) {
+                Text("🐿️")
+                    .font(.system(size: 48))
+                    .accessibilityHidden(true)
+                Text("Chipmunk")
+                    .font(.title.weight(.semibold))
                 Text("Pick a session or start a new one.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.readableSecondary)
+                    .multilineTextAlignment(.center)
+                Button {
+                    Task { await viewModel.newSession() }
+                } label: {
+                    Label("New session", systemImage: "square.and.pencil")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(viewModel.isStreaming)
+                .padding(.top, 4)
+                .help("Create a new session (⌘N)")
+                .accessibilityHint("Creates a blank conversation")
             }
+            .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         }
@@ -289,24 +355,98 @@ struct ContentView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.readableSecondary)
         .accessibilityLabel(help)
         .help(help)
+    }
+
+    private var connectionFooter: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(connectionColor)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(connectionSummary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.readableSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            if case .connected(let model) = viewModel.connection, !model.isEmpty {
+                Text(model)
+                    .font(.caption2)
+                    .foregroundStyle(Color.readableSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.leading, 14)
+            }
+        }
+        .help(viewModel.connection.label)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Connection status: \(viewModel.connection.label)")
+    }
+
+    private var connectionSummary: String {
+        switch viewModel.connection {
+        case .checking:
+            return "Checking omlx…"
+        case .connected:
+            return "omlx reachable"
+        case .unavailable:
+            return "omlx unreachable"
+        }
+    }
+
+    private var connectionColor: Color {
+        switch viewModel.connection {
+        case .checking:
+            return .orange
+        case .connected:
+            return .green
+        case .unavailable:
+            return .red
+        }
+    }
+
+    private func sessionSubtitle(for summary: SessionSummary) -> String {
+        let count = summary.messageCount
+        let noun = count == 1 ? "message" : "messages"
+        return "\(count) \(noun) · \(summary.model ?? "no model")"
+    }
+
+    private func sessionHelp(for summary: SessionSummary) -> String {
+        "\(summary.title)\n\(sessionSubtitle(for: summary))"
+    }
+
+    // MARK: - Empty states
+
+    @ViewBuilder
+    private func emptyTranscriptView(viewportHeight: Double) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "text.bubble")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(Color.readableSecondary)
+                .accessibilityHidden(true)
+            Text("Start a conversation")
+                .font(.title3.weight(.semibold))
+            Text("Send a message below. Replies stream from your local model.")
+                .foregroundStyle(Color.readableSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 24)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: max(0, viewportHeight - 40),
+            alignment: .center
+        )
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Composer
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Model", selection: $viewModel.selectedModel) {
-                if viewModel.models.isEmpty {
-                    Text("No models found").tag("")
-                }
-                ForEach(viewModel.models) { model in
-                    Text(model.name).tag(model.name)
-                }
-            }
-            .pickerStyle(.menu)
             HStack(alignment: .bottom, spacing: 8) {
                 Button {
                     // Placeholder: file attachments are not implemented yet.
@@ -315,30 +455,132 @@ struct ContentView: View {
                 }
                 .disabled(true)
                 .help("Attachments coming soon")
+                .accessibilityLabel("Attach file")
+                .accessibilityHint("Attachments are not available yet")
 
-                TextField(
-                    "Ask something… (Enter to send)",
-                    text: $viewModel.draftPrompt,
-                    axis: .vertical
-                )
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(viewModel.isStreaming)
-                    .onSubmit {
-                        viewModel.sendDraft()
+                ZStack(alignment: .topLeading) {
+                    TextField(
+                        "",
+                        text: $viewModel.draftPrompt,
+                        axis: .vertical
+                    )
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(1...6)
+                        .focused($composerFocused)
+                        .disabled(viewModel.isStreaming)
+                        .onSubmit {
+                            viewModel.sendDraft()
+                            viewModel.requestComposerFocus()
+                        }
+                        .accessibilityLabel("Message")
+                        .accessibilityHint("Press Return to send")
+                    if viewModel.draftPrompt.isEmpty {
+                        // The system placeholder color is too faint on the
+                        // rounded field (about 1.8:1). Draw our own readable
+                        // placeholder without intercepting clicks or focus.
+                        Text("Ask something… (Return to send)")
+                            .foregroundStyle(Color.readablePlaceholder)
+                            .padding(.leading, 11)
+                            .padding(.top, 3)
+                            .opacity(viewModel.isStreaming ? 0.5 : 1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
+                }
 
                 if viewModel.isStreaming {
-                    Button("Stop") { viewModel.stop() }
+                    Button("Stop") {
+                        viewModel.stop()
+                        viewModel.requestComposerFocus()
+                    }
+                    .help("Stop generating the current reply")
                 } else {
                     Button("Send") {
                         viewModel.sendDraft()
+                        viewModel.requestComposerFocus()
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(trimmedDraft.isEmpty)
+                    .help(trimmedDraft.isEmpty
+                          ? "Type a message to send"
+                          : "Send the message (Return)")
                 }
             }
+
+            HStack(spacing: 6) {
+                modelPicker
+                Spacer(minLength: 0)
+            }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    private var trimmedDraft: String {
+        viewModel.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var modelOptions: [String] {
+        var names = viewModel.models.map(\.name)
+        if !viewModel.selectedModel.isEmpty,
+           !names.contains(viewModel.selectedModel) {
+            names.insert(viewModel.selectedModel, at: 0)
+        }
+        return names
+    }
+
+    @ViewBuilder
+    private var modelPicker: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "cpu")
+                .font(.caption)
+                .foregroundStyle(Color.readableSecondary)
+                .accessibilityHidden(true)
+
+            if viewModel.models.isEmpty {
+                HStack(spacing: 5) {
+                    Text(viewModel.selectedModel.isEmpty
+                         ? "No models found"
+                         : viewModel.selectedModel)
+                        .font(.callout)
+                        .foregroundStyle(Color.readableSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if !viewModel.selectedModel.isEmpty {
+                        Text("unavailable")
+                            .font(.caption)
+                            .foregroundStyle(Color.readableSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .frame(maxWidth: 340, alignment: .leading)
+                .help(viewModel.selectedModel.isEmpty
+                      ? "No models are available from the local server"
+                      : "Current model is unavailable because the model list could not be loaded")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Model")
+                .accessibilityValue(viewModel.selectedModel.isEmpty
+                                   ? "No models found"
+                                   : "\(viewModel.selectedModel), unavailable")
+            } else {
+                Picker("Model", selection: $viewModel.selectedModel) {
+                    ForEach(modelOptions, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: 340, alignment: .leading)
+                .help("Choose a model for the next message")
+                .accessibilityLabel("Model")
+                .accessibilityValue(viewModel.selectedModel.isEmpty
+                                   ? "No model selected"
+                                   : viewModel.selectedModel)
+            }
+        }
     }
 }
 
@@ -360,23 +602,26 @@ private struct MessageRow: View {
         switch message.role {
         case .user:
             HStack {
-                Spacer()
+                Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: 3) {
                     Text("You")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.readableSecondary)
                     Text(message.content)
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
                         .padding(10)
                         .background(Color.secondary.opacity(0.15))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
+                .frame(maxWidth: 560, alignment: .trailing)
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("Assistant")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.readableSecondary)
                     if message.state != .complete {
                         Text(message.state.rawValue)
                             .font(.caption2)
@@ -384,7 +629,7 @@ private struct MessageRow: View {
                             .padding(.vertical, 1)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8)
-                                    .stroke(.secondary.opacity(0.4))
+                                    .stroke(Color.primary.opacity(0.35))
                             )
                     }
                 }
@@ -417,8 +662,8 @@ private struct StreamingRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text("Assistant")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.readableSecondary)
                 Text("streaming")
                     .font(.caption2)
                     .padding(.horizontal, 6)
@@ -439,4 +684,14 @@ private struct StreamingRow: View {
             .textSelection(.enabled)
         }
     }
+}
+
+private extension Color {
+    /// High-contrast secondary text for captions and metadata (about 5:1 on
+    /// the light detail surface and 9:1 in dark mode).
+    static let readableSecondary = Color.primary.opacity(0.72)
+    /// Placeholder text that remains readable before the composer is focused.
+    static let readablePlaceholder = Color.primary.opacity(0.68)
+    /// Darker system-blue selection tint that keeps white text above 4.5:1.
+    static let accessibleSelection = Color(red: 0.03, green: 0.29, blue: 0.64)
 }
