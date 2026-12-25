@@ -4,10 +4,10 @@ import AppKit
 import ChipmunkCore
 
 /// Renders an assistant reply as Markdown: headings, bold, lists,
-/// quotes, code blocks, and typeset `$...$` / `$$...$$` math. Used for
-/// completed, interrupted, failed, and in-flight replies; the stored
-/// message text is never modified — this view only formats what is
-/// already present.
+/// quotes, code blocks, pipe-delimited tables, horizontal rules, and
+/// typeset `$...$` / `$$...$$` math. Used for completed, interrupted,
+/// failed, and in-flight replies; the stored message text is never
+/// modified — this view only formats what is already present.
 struct MarkdownView: View, Equatable {
     let content: String
 
@@ -81,6 +81,10 @@ struct MarkdownView: View, Equatable {
         case .displayMath(let source):
             MathView(source: source, display: true)
                 .frame(maxWidth: .infinity, alignment: .center)
+        case .horizontalRule:
+            Divider()
+        case .table(let header, let rows, let alignments):
+            tableView(header: header, rows: rows, alignments: alignments)
         }
     }
 
@@ -91,6 +95,76 @@ struct MarkdownView: View, Equatable {
         case 3: return .title3
         case 4: return .headline
         default: return .body.bold()
+        }
+    }
+
+    private func tableView(
+        header: [[MarkdownRun]],
+        rows: [[[MarkdownRun]]],
+        alignments: [MarkdownColumnAlignment]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            tableRow(header, alignments: alignments, isHeader: true)
+                .background(Color.secondary.opacity(0.08))
+            if !rows.isEmpty {
+                Divider()
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    tableRow(row, alignments: alignments, isHeader: false)
+                    if index < rows.count - 1 {
+                        Divider().opacity(0.5)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.03))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+        )
+    }
+
+    private func tableRow(
+        _ cells: [[MarkdownRun]],
+        alignments: [MarkdownColumnAlignment],
+        isHeader: Bool
+    ) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(cells.enumerated()), id: \.offset) { index, runs in
+                let alignment = index < alignments.count
+                    ? alignments[index]
+                    : .none
+                inlineText(runs)
+                    .fontWeight(isHeader ? .semibold : .regular)
+                    .multilineTextAlignment(textAlignment(for: alignment))
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: frameAlignment(for: alignment)
+                    )
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func frameAlignment(
+        for alignment: MarkdownColumnAlignment
+    ) -> Alignment {
+        switch alignment {
+        case .left, .none: return .leading
+        case .center: return .center
+        case .right: return .trailing
+        }
+    }
+
+    private func textAlignment(
+        for alignment: MarkdownColumnAlignment
+    ) -> TextAlignment {
+        switch alignment {
+        case .left, .none: return .leading
+        case .center: return .center
+        case .right: return .trailing
         }
     }
 

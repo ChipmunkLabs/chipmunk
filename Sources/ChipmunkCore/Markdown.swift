@@ -22,10 +22,20 @@ public struct MarkdownRun: Equatable, Sendable {
     }
 }
 
-/// A block-level Markdown element. All blocks except `codeBlock` and
-/// `displayMath` carry inline-parsed runs; code blocks keep their
-/// content verbatim, and display math keeps its TeX source for the
-/// TeX renderer.
+/// Horizontal alignment of one pipe-delimited table column, derived from
+/// the optional colons in the separator row.
+public enum MarkdownColumnAlignment: Equatable, Sendable {
+    case none
+    case left
+    case center
+    case right
+}
+
+/// A block-level Markdown element. All blocks except `codeBlock`,
+/// `displayMath`, `horizontalRule`, and `table` carry inline-parsed
+/// runs (table cells also carry inline-parsed runs); code blocks keep
+/// their content verbatim, and display math keeps its TeX source for
+/// the TeX renderer.
 public enum MarkdownBlock: Equatable, Sendable {
     case heading(level: Int, runs: [MarkdownRun])
     case paragraph(runs: [MarkdownRun])
@@ -37,24 +47,35 @@ public enum MarkdownBlock: Equatable, Sendable {
     case codeBlock(language: String?, code: String)
     /// A `$$...$$` display-math block, holding the inner TeX source.
     case displayMath(source: String)
+    /// A standalone rule line (`---`), rendered as a horizontal rule.
+    case horizontalRule
+    /// A pipe-delimited table with a parsed header row and body rows.
+    /// Cell runs preserve inline Markdown and `$...$` math.
+    case table(
+        header: [[MarkdownRun]],
+        rows: [[[MarkdownRun]]],
+        alignments: [MarkdownColumnAlignment]
+    )
 }
 
 /// Block-level Markdown parser for assistant replies.
 ///
 /// Supports headings (`#`–`######`), fenced code blocks, block quotes,
-/// unordered and ordered lists, paragraphs, inline `**bold**`,
-/// `*italic*`, and `` `inline code` ``, plus inline `$...$` math and
-/// `$$...$$` display-math blocks. Inline math becomes a math run and
-/// display math a `displayMath` block; both are typeset by the TeX
-/// renderer, which falls back to the source text when the TeX is
-/// malformed or unsupported. Code spans and fenced code stay literal.
+/// unordered and ordered lists, pipe-delimited tables, standalone
+/// `---` horizontal rules, paragraphs, inline `**bold**`, `*italic*`,
+/// and `` `inline code` ``, plus inline `$...$` math and `$$...$$`
+/// display-math blocks. Inline math becomes a math run and display math
+/// a `displayMath` block; both are typeset by the TeX renderer, which
+/// falls back to the source text when the TeX is malformed or
+/// unsupported. Code spans and fenced code stay literal.
 ///
 /// The parser is total: it never throws. Unbalanced markers stay
 /// literal, an unclosed fence becomes a code block with the content
 /// accumulated so far, an unclosed `$$` stays literal text so in-flight
-/// or interrupted math remains readable, and empty input yields no
-/// blocks. Rendering is separate from storage — the original message
-/// text is never modified.
+/// or interrupted math remains readable, incomplete table headers or
+/// separators stay readable paragraph text until a separator validates,
+/// and empty input yields no blocks. Rendering is separate from storage
+/// — the original message text is never modified.
 public enum MarkdownParser {
     public static func parse(_ markdown: String) -> [MarkdownBlock] {
         var lines = markdown.components(separatedBy: "\n")
@@ -151,6 +172,14 @@ public enum MarkdownParser {
                 continue
             }
 
+            // Standalone horizontal rule. Fenced code was consumed above,
+            // so `---` inside a fence stays literal code.
+            if isHorizontalRule(trimmed) {
+                blocks.append(.horizontalRule)
+                index += 1
+                continue
+            }
+
             // Heading.
             if let (level, content) = headingParts(of: trimmed) {
                 blocks.append(.heading(level: level, runs: parseInline(content)))
@@ -190,6 +219,45 @@ public enum MarkdownParser {
                 continue
             }
 
+            // Pipe-delimited table: a header row followed by a separator
+            // row with the same number of cells. Until both are complete,
+            // the input stays a readable paragraph (important streaming).
+            if let (headerCells, alignments) = tableStart(lines: lines, startingAt: index) {
+                var rowCells: [[String]] = []
+                var next = index + 2
+                while next < lines.count {
+                    let candidate = lines[next]
+                    let trimmedCandidate = candidate.trimmingCharacters(in: .whitespaces)
+                    if trimmedCandidate.isEmpty { break }
+                    guard let cells = tableCells(of: candidate) else { break }
+                    rowCells.append(cells)
+                    next += 1
+                }
+                // Preserve every cell a streaming/partial row contains; pad
+                // short rows and expand columns only if a body row has more
+                // cells than the header so no content is silently dropped.
+                let columnCount = max(
+                    headerCells.count,
+                    rowCells.map(\.count).max() ?? 0
+                )
+                var header = headerCells.map { parseInline($0) }
+                while header.count < columnCount { header.append([]) }
+                var tableAlignments = alignments
+                while tableAlignments.count < columnCount { tableAlignments.append(.none) }
+                let rows = rowCells.map { cells -> [[MarkdownRun]] in
+                    var row = cells.map { parseInline($0) }
+                    while row.count < columnCount { row.append([]) }
+                    return row
+                }
+                blocks.append(.table(
+                    header: header,
+                    rows: rows,
+                    alignments: tableAlignments
+                ))
+                index = next
+                continue
+            }
+
             // Paragraph: consecutive lines that start no other block.
             var paragraphLines: [String] = []
             while index < lines.count {
@@ -197,9 +265,11 @@ public enum MarkdownParser {
                 if candidate.isEmpty
                     || candidate.hasPrefix("```")
                     || candidate.hasPrefix("$$")
+                    || isHorizontalRule(candidate)
                     || headingParts(of: candidate) != nil
                     || candidate.hasPrefix(">")
-                    || listItemParts(of: candidate) != nil {
+                    || listItemParts(of: candidate) != nil
+                    || tableStart(lines: lines, startingAt: index) != nil {
                     break
                 }
                 paragraphLines.append(lines[index])
@@ -213,6 +283,103 @@ public enum MarkdownParser {
     }
 
     // MARK: - Line classification
+
+    private static func isHorizontalRule(_ trimmed: String) -> Bool {
+        trimmed.count >= 3 && trimmed.allSatisfy { $0 == "-" }
+    }
+
+    /// Splits a pipe-delimited row into trimmed cells. Outer pipes are
+    /// optional; `\|` is kept as a literal pipe inside a cell rather than
+    /// splitting the cell. Returns nil when the line has no unescaped pipe.
+    private static func tableCells(of line: String) -> [String]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        var cells: [String] = []
+        var current = ""
+        var escaped = false
+        var sawPipe = false
+        var endedWithPipe = false
+        for character in trimmed {
+            if escaped {
+                if character == "|" {
+                    current.append("|")
+                } else {
+                    current.append("\\")
+                    current.append(character)
+                }
+                escaped = false
+                endedWithPipe = false
+                continue
+            }
+            if character == "\\" {
+                escaped = true
+                endedWithPipe = false
+                continue
+            }
+            if character == "|" {
+                sawPipe = true
+                endedWithPipe = true
+                cells.append(current)
+                current = ""
+                continue
+            }
+            endedWithPipe = false
+            current.append(character)
+        }
+        if escaped { current.append("\\") }
+        cells.append(current)
+        guard sawPipe else { return nil }
+        if trimmed.hasPrefix("|") && !cells.isEmpty {
+            cells.removeFirst()
+        }
+        if endedWithPipe && !cells.isEmpty {
+            cells.removeLast()
+        }
+        guard !cells.isEmpty else { return nil }
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func tableAlignments(
+        of line: String,
+        expectedColumns: Int
+    ) -> [MarkdownColumnAlignment]? {
+        guard let cells = tableCells(of: line),
+              cells.count == expectedColumns
+        else { return nil }
+        var alignments: [MarkdownColumnAlignment] = []
+        for cell in cells {
+            guard !cell.isEmpty else { return nil }
+            let left = cell.hasPrefix(":")
+            let right = cell.count > 1 && cell.hasSuffix(":")
+            var hyphens = cell
+            if left { hyphens.removeFirst() }
+            if right { hyphens.removeLast() }
+            guard !hyphens.isEmpty,
+                  hyphens.allSatisfy({ $0 == "-" })
+            else { return nil }
+            switch (left, right) {
+            case (true, true): alignments.append(.center)
+            case (true, false): alignments.append(.left)
+            case (false, true): alignments.append(.right)
+            case (false, false): alignments.append(.none)
+            }
+        }
+        return alignments
+    }
+
+    private static func tableStart(
+        lines: [String],
+        startingAt index: Int
+    ) -> (headerCells: [String], alignments: [MarkdownColumnAlignment])? {
+        guard index + 1 < lines.count,
+              let headerCells = tableCells(of: lines[index]),
+              let alignments = tableAlignments(
+                  of: lines[index + 1],
+                  expectedColumns: headerCells.count
+              )
+        else { return nil }
+        return (headerCells, alignments)
+    }
 
     private static func headingParts(of trimmed: String) -> (level: Int, content: String)? {
         var level = 0
