@@ -19,7 +19,7 @@ public enum ModelServerError: Error, LocalizedError, Sendable {
     }
 }
 
-/// Client for the local oMLX server (loopback only, no cloud fallback).
+/// OpenAI-compatible local client with a legacy oMLX configuration.
 /// oMLX exposes an OpenAI-compatible API: `/v1/models` for discovery,
 /// `/v1/chat/completions` for chat (SSE streaming), `/health` for
 /// liveness.
@@ -32,6 +32,25 @@ public actor OMLXClient {
 
     private let baseURL: URL
     private let session: URLSession
+    private let customEndpoint: LocalAPIEndpoint?
+    private var apiRoot: URL { customEndpoint?.url ?? baseURL.appendingPathComponent("v1") }
+
+    private static let localSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    /// Custom servers do not inherit oMLX credentials or browser state.
+    public init(endpoint: LocalAPIEndpoint, apiKey: String? = nil, session: URLSession? = nil) {
+        self.customEndpoint = endpoint
+        self.baseURL = endpoint.url
+        self.configuredAPIKey = apiKey
+        self.session = session ?? Self.localSession
+    }
+
     private let configuredAPIKey: String?
     private var resolvedAPIKey: String?
 
@@ -40,6 +59,7 @@ public actor OMLXClient {
         apiKey: String? = nil,
         session: URLSession = .shared
     ) {
+        self.customEndpoint = nil
         self.baseURL = baseURL
         self.configuredAPIKey = apiKey
         self.session = session
@@ -73,17 +93,23 @@ public actor OMLXClient {
     }
 
     private func setAuth(on request: inout URLRequest) {
-        if let key = apiKey() {
+        // For custom roots, never consult oMLX settings or environment variables.
+        let credential = customEndpoint == nil ? apiKey() : configuredAPIKey
+        if let key = credential, !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
     }
 
-    /// Health probe: reachable only if /health answers 200.
+    /// Legacy oMLX health probe. Other providers use model discovery.
     public func health() async -> ConnectionState {
+        if customEndpoint != nil {
+            guard let models = try? await listModels() else { return .unavailable }
+            return .connected(model: models.first?.name ?? "")
+        }
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("health"))
             request.timeoutInterval = 2
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: LocalRedirectPolicy.shared)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let model = obj["default_model"] as? String else {
@@ -96,13 +122,13 @@ public actor OMLXClient {
     }
 
     public func listModels() async throws -> [ModelInfo] {
-        var request = URLRequest(url: baseURL.appendingPathComponent("v1/models"))
+        var request = URLRequest(url: apiRoot.appendingPathComponent("models"))
         request.timeoutInterval = 5
         setAuth(on: &request)
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request, delegate: LocalRedirectPolicy.shared)
         } catch {
             throw ModelServerError.transport(error.localizedDescription)
         }
@@ -110,17 +136,10 @@ public actor OMLXClient {
             throw ModelServerError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1, "")
         }
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let models = obj["data"] as? [[String: Any]] else {
+              let models = (obj["data"] ?? obj["models"]) as? [[String: Any]] else {
             throw ModelServerError.transport("unexpected /v1/models response")
         }
-        return models.compactMap { m in
-            guard let name = m["id"] as? String else { return nil }
-            return ModelInfo(
-                name: name,
-                modelType: m["model_type"] as? String,
-                maxModelLen: (m["max_model_len"] as? NSNumber)?.intValue
-            )
-        }
+        return models.compactMap(ModelInfo.init(catalogEntry:))
     }
 
     /// Stream a chat completion. `onDelta` receives each token as it arrives.
@@ -131,9 +150,10 @@ public actor OMLXClient {
     public func streamChat(
         model: String,
         messages: [ChatMessage],
+        reasoningEffort: String? = nil,
         onDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> OMLXStreamResult {
-        var request = URLRequest(url: baseURL.appendingPathComponent("v1/chat/completions"))
+        var request = URLRequest(url: apiRoot.appendingPathComponent("chat/completions"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // A hung server must not hang the UI forever; the Stop button
@@ -145,9 +165,9 @@ public actor OMLXClient {
             ["role": $0.role.rawValue, "content": $0.content]
         }
         do {
-            request.httpBody = try JSONSerialization.data(
-                withJSONObject: ["model": model, "messages": payload, "stream": true]
-            )
+            var body: [String: Any] = ["model": model, "messages": payload, "stream": true]
+            if let reasoningEffort { body["reasoning_effort"] = reasoningEffort }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {
             throw ModelServerError.transport(error.localizedDescription)
         }
@@ -155,7 +175,7 @@ public actor OMLXClient {
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
-            (bytes, response) = try await session.bytes(for: request)
+            (bytes, response) = try await session.bytes(for: request, delegate: LocalRedirectPolicy.shared)
         } catch is CancellationError {
             throw CancellationError()
         } catch let urlError as URLError where urlError.code == .cancelled {
@@ -164,11 +184,15 @@ public actor OMLXClient {
             throw ModelServerError.transport(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            // A server can echo a rejected token in the response body.
+            if customEndpoint != nil, configuredAPIKey != nil {
+                throw ModelServerError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1, "")
+            }
             // Drain the error body for a useful message, if the server
             // returned one.
             var body = Data()
             do {
-                for try await byte in bytes { body.append(byte) }
+                for try await byte in bytes.prefix(8192) { body.append(byte) }
             } catch { /* fall through with whatever was collected */ }
             var detail = ""
             if let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
