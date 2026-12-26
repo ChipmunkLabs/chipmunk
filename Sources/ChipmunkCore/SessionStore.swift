@@ -174,7 +174,9 @@ public actor SessionStore {
                 title: session.title,
                 model: session.model,
                 messageCount: session.messages.count,
-                updatedAt: session.updatedAt
+                updatedAt: session.updatedAt,
+                firstPromptPreview: session.messages.first(where: { $0.role == .user })?
+                    .content.prefix(96).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             ))
         }
         summaries.sort {
@@ -241,6 +243,44 @@ public actor SessionStore {
         try FileManager.default.removeItem(at: url)
         // A leftover temp file is not a session and must not be restored.
         try? FileManager.default.removeItem(at: temporaryURL(for: url))
+    }
+
+    /// Full Reset only touches files owned by this store. Never recurse,
+    /// follow a symlink, or delete a different app's JSON or backup folder.
+    public func removeAllSessions() throws {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: directory.path) else { return }
+        let root = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard root.isDirectory == true, root.isSymbolicLink != true else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        var files: [URL] = []
+        for name in try directoryLister(directory) {
+            let url = directory.appendingPathComponent(name)
+            guard url.lastPathComponent == name else { continue }
+            let id: String
+            if ["json", "tmp"].contains(url.pathExtension) {
+                id = url.deletingPathExtension().lastPathComponent
+            } else if name.hasPrefix("."), let marker = name.range(of: ".rollback-"),
+                      UUID(uuidString: String(name[marker.upperBound...])) != nil {
+                // An interrupted atomic replacement can leave a copy of the chat.
+                id = String(name[..<marker.lowerBound].dropFirst())
+            } else { continue }
+            guard Self.isValidSessionID(id) else { continue }
+            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard info.isRegularFile == true, info.isSymbolicLink != true else { continue }
+            let data = try Data(contentsOf: url)
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  object["id"] as? String == id, object["messages"] is [Any],
+                  object["nextEvent"] is NSNumber else { continue }
+            files.append(url)
+        }
+        for file in files {
+            // Unlike removeItem, unlink cannot recursively delete a directory.
+            if unlink(file.path) != 0, errno != ENOENT {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
     }
 
     // MARK: - Backup and restore
