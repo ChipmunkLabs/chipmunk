@@ -18,16 +18,37 @@ struct ChatErrorNotice: Equatable {
     var action: Action?
 }
 
-/// Owns UI state for the chat screen and drives the store + oMLX client.
+/// Owns UI state for the chat screen and drives the store and local model client.
 /// Stream completion rules match the Stage-0 prototype: a reply is saved as
 /// `complete` only after an explicit finish record with no malformed
 /// lines; truncated streams save as `interrupted`, errors as `failed`.
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published var sessions: [SessionSummary] = []
+    @Published var projects: ChatProjects {
+        didSet {
+            if projects != oldValue { projects.save(to: preferences) }
+        }
+    }
+    private let preferences: UserDefaults?
     @Published var current: Session?
     @Published var models: [ModelInfo] = []
     @Published var selectedModel: String = ""
+    @Published private var effortByModel: [String: String] = [:]
+
+    var selectedModelInfo: ModelInfo? { models.first { $0.name == selectedModel } }
+
+    var selectedEffort: String? {
+        guard let info = selectedModelInfo else { return nil }
+        if let chosen = effortByModel[info.name], info.effortLevels.contains(chosen) { return chosen }
+        return info.defaultEffort
+    }
+
+    func selectEffort(_ level: String) {
+        guard canPickModel, selectedModelInfo?.effortLevels.contains(level) == true else { return }
+        effortByModel[selectedModel] = level
+    }
+
     @Published var connection: ConnectionState = .checking
     @Published var isStreaming = false
     @Published var draftReply = ""
@@ -63,7 +84,19 @@ final class ChatViewModel: ObservableObject {
     @Published var showDeleteConfirm = false
 
     private let store: any SessionStoring
-    private let client: OMLXClient
+    private static let endpointKey = "customLocalAPI.v1"
+    private static let keyFileKey = "localAPIKeyFile.v1"
+    private let credentials: LocalCredentials
+    @Published private(set) var keyFile: APIKeyFile?
+    @Published private(set) var hasAPIKey = false
+    @Published private(set) var credentialIssue: String?
+    @Published private(set) var changingProvider = false
+    @Published private(set) var resetting = false
+    @Published private(set) var resetEpoch = 0
+    @Published private(set) var endpoint: LocalAPIEndpoint?
+    @Published private(set) var discoveringModels = false
+    private var discoveryEpoch = 0
+    private var client: OMLXClient?
     /// The task running the whole generation: setup, streaming, and
     /// completion. Cancelling it at any phase makes Stop effective; setup
     /// and stream phases handle cancellation differently below.
@@ -118,11 +151,24 @@ final class ChatViewModel: ObservableObject {
 
     init(
         store: any SessionStoring = SessionStore(directory: SessionStore.defaultDirectory),
-        client: OMLXClient = OMLXClient(),
+        client: OMLXClient? = nil,
+        preferences: UserDefaults? = nil,
+        credentials: LocalCredentials = LocalCredentials(),
         autoLoad: Bool = true
     ) {
         self.store = store
-        self.client = client
+        let saved = preferences?.string(forKey: Self.endpointKey).flatMap(LocalAPIEndpoint.init)
+        self.credentials = credentials
+        let reference = preferences?.data(forKey: Self.keyFileKey)
+        self.keyFile = reference.flatMap { try? PropertyListDecoder().decode(APIKeyFile.self, from: $0) }
+        self.hasAPIKey = reference != nil
+        self.endpoint = saved
+        // Defer Keychain access until discovery. Never silently downgrade
+        // to keyless access if the saved file cannot be opened.
+        self.client = reference == nil ? (saved.map { OMLXClient(endpoint: $0) } ?? client) : nil
+        self.preferences = preferences
+        projects = ChatProjects.load(from: preferences)
+        if self.client == nil { connection = .unavailable }
         if autoLoad {
             Task { await loadAll() }
         }
@@ -142,16 +188,106 @@ final class ChatViewModel: ObservableObject {
         await openSession(id: first.id)
     }
 
-    func refreshConnection() async {
-        connection = await client.health()
+    /// A nil token refreshes this endpoint, an empty one explicitly forgets
+    /// its credential. Switching addresses never reuses the previous token.
+    func applyEndpoint(
+        _ newValue: LocalAPIEndpoint?, apiKey: String? = nil, saveIn folder: URL? = nil,
+        session: URLSession? = nil
+    ) async {
+        guard !isStreaming, activeGeneration == nil, !changingProvider, !resetting else { return }
+        if newValue != endpoint || apiKey != nil || newValue == nil {
+            changingProvider = true
+            discoveryEpoch += 1
+            discoveringModels = false
+            var replacement: APIKeyFile?
+            let token = newValue == nil || apiKey?.isEmpty == true ? nil : apiKey
+            do {
+                if let token, let newValue {
+                    try LocalCredentials.validate(token)
+                    if let folder {
+                        replacement = try await credentials.save(token, for: newValue, in: folder)
+                    }
+                }
+                let encoded = try replacement.map { try PropertyListEncoder().encode($0) }
+                if let keyFile { try await credentials.forget(keyFile) }
+                preferences?.set(encoded, forKey: Self.keyFileKey)
+            } catch {
+                if let replacement { try? await credentials.forget(replacement) }
+                credentialIssue = error.localizedDescription
+                changingProvider = false
+                return
+            }
+            keyFile = replacement
+            hasAPIKey = token != nil
+            credentialIssue = nil
+            if newValue != endpoint { effortByModel.removeAll() }
+            endpoint = newValue
+            preferences?.set(newValue?.url.absoluteString, forKey: Self.endpointKey)
+            client = newValue.map { OMLXClient(endpoint: $0, apiKey: token, session: session) }
+            models = []
+            selectedModel = ""
+            connection = .checking
+            clearErrorNotice(matching: .retryConnection)
+            changingProvider = false
+        }
+        await refreshConnection(session: session)
+    }
+
+    func refreshConnection(session: URLSession? = nil) async {
+        guard !resetting, !changingProvider else { return }
+        discoveryEpoch += 1
+        let epoch = discoveryEpoch
+        if client == nil, let endpoint, hasAPIKey {
+            discoveringModels = true
+            do {
+                guard let keyFile else { throw CredentialError.unavailable }
+                let token = try await credentials.load(keyFile, for: endpoint)
+                guard epoch == discoveryEpoch else { return }
+                client = OMLXClient(endpoint: endpoint, apiKey: token, session: session)
+                credentialIssue = nil
+            } catch {
+                guard epoch == discoveryEpoch else { return }
+                discoveringModels = false
+                connection = .unavailable
+                credentialIssue = error.localizedDescription
+                reportError(title: "Couldn’t open API key", message: error.localizedDescription,
+                            action: .retryConnection, status: "")
+                return
+            }
+        }
+        guard let client else {
+            discoveringModels = false
+            connection = .unavailable
+            return
+        }
+        discoveringModels = true
+        defer { if epoch == discoveryEpoch { discoveringModels = false } }
+        if endpoint == nil {
+            let health = await client.health()
+            guard epoch == discoveryEpoch else { return }
+            connection = health
+        }
         do {
-            models = try await client.listModels()
+            let discovered = try await client.listModels()
+            guard epoch == discoveryEpoch else { return }
+            credentialIssue = nil
+            var names = Set<String>()
+            models = discovered.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && names.insert($0.name).inserted }
+            if endpoint != nil || !connection.isConnected {
+                connection = .connected(model: models.first?.name ?? "")
+            }
             if selectedModel.isEmpty || !models.contains(where: { $0.name == selectedModel }) {
                 selectedModel = models.first?.name ?? ""
             }
             clearErrorNotice(matching: .retryConnection)
         } catch {
-            let failure = Self.modelFailureNotice(for: error)
+            guard epoch == discoveryEpoch else { return }
+            if endpoint != nil {
+                connection = .unavailable
+                models = []
+                selectedModel = ""
+            }
+            let failure = modelFailureNotice(for: error)
             reportError(
                 title: "Couldn't load models",
                 message: failure.message,
@@ -160,6 +296,61 @@ final class ChatViewModel: ObservableObject {
                 status: "Could not list models: \(error.localizedDescription)"
             )
         }
+    }
+
+    var canReset: Bool {
+        !resetting && !changingProvider && !isStreaming && activeGeneration == nil && !isDeletingSession
+    }
+
+    /// The settings view confirms intent before invoking this operation.
+    /// Invalidate in-flight reads so stale results cannot repopulate the UI.
+    func fullReset() async throws {
+        guard canReset, let store = store as? SessionStore else { throw CocoaError(.fileWriteUnknown) }
+        resetting = true
+        defer { resetting = false }
+        sessionEpoch += 1
+        sessionsRefreshEpoch += 1
+        discoveryEpoch += 1
+        discoveringModels = false
+        if let keyFile { try await credentials.forget(keyFile) }
+        client = nil
+        endpoint = nil
+        effortByModel.removeAll()
+        keyFile = nil
+        hasAPIKey = false
+        credentialIssue = nil
+        preferences?.removeObject(forKey: Self.keyFileKey)
+        preferences?.removeObject(forKey: Self.endpointKey)
+        models = []
+        selectedModel = ""
+        connection = .unavailable
+        do {
+            try await store.removeAllSessions()
+        } catch {
+            current = nil
+            await refreshSessions()
+            throw error
+        }
+        sessions = []
+        current = nil
+        projects = ChatProjects()
+        for key in [ChatProjects.key, "appearance", "accentTheme"] {
+            preferences?.removeObject(forKey: key)
+        }
+        pendingUnsavedReplies = [:]
+        pendingRenameID = nil
+        pendingDeleteID = nil
+        showDeleteConfirm = false
+        showRenameAlert = false
+        renameText = ""
+        activeSendPrompt = nil
+        restoredDraftPrompt = nil
+        draftPrompt = ""
+        draftReply = ""
+        dismissedReplyID = nil
+        activeNotice = nil
+        statusMessage = ""
+        resetEpoch += 1
     }
 
     /// Refresh sidebar summaries. Refreshes are ordered by a monotonic epoch
@@ -185,6 +376,17 @@ final class ChatViewModel: ObservableObject {
                 status: "Could not load sessions: \(error.localizedDescription)"
             )
         }
+    }
+
+    /// Suggestions are drafts. Preserve anything the user has already typed.
+    func insertSuggestion(_ prompt: String) {
+        guard !isStreaming, current?.messages.isEmpty ?? true else { return }
+        if draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draftPrompt = prompt
+        } else if !draftPrompt.hasSuffix(prompt) {
+            draftPrompt += "\n\n" + prompt
+        }
+        requestComposerFocus()
     }
 
     func requestComposerFocus() {
@@ -247,7 +449,7 @@ final class ChatViewModel: ObservableObject {
         statusMessage = ""
     }
 
-    private static func modelFailureNotice(
+    private func modelFailureNotice(
         for error: Error
     ) -> (title: String, message: String, detail: String?) {
         guard let serverError = error as? ModelServerError else {
@@ -263,19 +465,21 @@ final class ChatViewModel: ObservableObject {
             switch code {
             case 401, 403:
                 return (
-                    "oMLX rejected the request",
-                    "Check the API key in ~/.omlx/settings.json, then retry.",
+                    endpoint == nil ? "oMLX rejected the request" : "Local API rejected the request",
+                    endpoint == nil
+                        ? "Check the API key in ~/.omlx/settings.json, then retry."
+                        : "Check the API key in Settings → Local API, then reconnect.",
                     technicalDetail
                 )
             case 404:
                 return (
                     "Model not found",
-                    "The selected model isn't available from oMLX. Choose another model, then retry.",
+                    "The selected model isn't available from the local API. Choose another model, then retry.",
                     technicalDetail
                 )
             case 500...599:
                 return (
-                    "oMLX server error",
+                    endpoint == nil ? "oMLX server error" : "Local API server error",
                     "The local model server reported an error. Check its logs, then retry.",
                     technicalDetail
                 )
@@ -288,7 +492,7 @@ final class ChatViewModel: ObservableObject {
             }
         case .transport(let message):
             return (
-                "Couldn't reach oMLX",
+                endpoint == nil ? "Couldn't reach oMLX" : "Couldn't reach the local API",
                 "Make sure the local model server is running, then retry.",
                 message
             )
@@ -303,7 +507,8 @@ final class ChatViewModel: ObservableObject {
 
     // MARK: - Sessions
 
-    func newSession() async {
+    func newSession(in projectID: UUID? = nil, folder: ProjectFolder? = nil) async {
+        guard !resetting else { return }
         // Creating a session mid-stream would move `current` away from
         // the session the stream is writing to.
         guard !isStreaming, activeGeneration == nil else {
@@ -325,6 +530,8 @@ final class ChatViewModel: ObservableObject {
                 return
             }
             clearErrorNotice(preserving: .retryConnection)
+            if let projectID { projects.move(session.id, to: projectID) }
+            else if let folder { projects.assign(folder, toChat: session.id) }
             current = session
             requestComposerFocus()
             await refreshSessions()
@@ -340,7 +547,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func openSession(id: String) async {
-        guard !isDeletingSession, !isStreaming, activeGeneration == nil else { return }
+        guard !resetting, !isDeletingSession, !isStreaming, activeGeneration == nil else { return }
         sessionEpoch += 1
         let epoch = sessionEpoch
         do {
@@ -351,7 +558,8 @@ final class ChatViewModel: ObservableObject {
             clearErrorNotice(preserving: .retryConnection)
             dismissedReplyID = nil
             current = restoringPendingReply(into: loaded)
-            if let model = current?.model, !model.isEmpty {
+            if client != nil, let model = current?.model, !model.isEmpty,
+               (endpoint == nil && models.isEmpty) || models.contains(where: { $0.name == model }) {
                 selectedModel = model
             }
             await refreshSessions()
@@ -373,7 +581,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func confirmRename() {
-        guard let id = pendingRenameID else { return }
+        guard !resetting, let id = pendingRenameID else { return }
         // Session changes while a reply is in flight would be overwritten
         // when the stream saves its captured snapshot.
         guard !isStreaming, activeGeneration == nil else {
@@ -423,7 +631,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     func confirmDelete() {
-        guard let id = pendingDeleteID else { return }
+        guard !resetting, let id = pendingDeleteID else { return }
         // Deleting the session a stream is writing to would resurrect it
         // when the stream saves its captured snapshot.
         guard !isStreaming, activeGeneration == nil else {
@@ -457,6 +665,7 @@ final class ChatViewModel: ObservableObject {
             clearErrorNotice(preserving: .retryConnection)
             if current?.id == id { current = nil }
             pendingUnsavedReplies[id] = nil
+            projects.move(id, to: nil)
             sessions.removeAll { $0.id == id }
             let epoch = sessionEpoch
             isDeletingSession = false
@@ -548,6 +757,7 @@ final class ChatViewModel: ObservableObject {
 
     @discardableResult
     func send(_ text: String) -> Bool {
+        guard canUseEndpoint else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let generation = beginGeneration(prompt: trimmed) else {
             return false
@@ -850,6 +1060,7 @@ final class ChatViewModel: ObservableObject {
     /// user message and without the failed or partial reply in the
     /// model context. The earlier attempt stays in the transcript.
     func retryLastReply() {
+        guard canUseEndpoint else { return }
         guard let current,
               ChatContext.retryMessages(for: current.messages) != nil,
               let generation = beginGeneration(prompt: nil) else { return }
@@ -930,6 +1141,16 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    var canPickModel: Bool {
+        endpoint != nil && !resetting && !changingProvider && !discoveringModels && !isStreaming
+    }
+
+    /// A previously saved chat may refer to a different server's model.
+    var canUseEndpoint: Bool {
+        guard !resetting, !changingProvider, client != nil, !discoveringModels || !models.isEmpty else { return false }
+        return endpoint == nil || models.contains(where: { $0.name == selectedModel })
+    }
+
     private func reportMissingModel() {
         reportError(
             title: "Pick a model first",
@@ -982,9 +1203,11 @@ final class ChatViewModel: ObservableObject {
             // for a retry, ends at the original prompt without duplicating
             // the user message. The session transcript itself keeps every
             // attempt visible and is what gets saved.
+            guard let client else { throw ModelServerError.transport("Set a local API in Settings.") }
             let result = try await client.streamChat(
                 model: model,
-                messages: context
+                messages: context,
+                reasoningEffort: model == selectedModel ? selectedEffort : nil
             ) { token in
                 await MainActor.run { [weak self] in
                     self?.draftReply += token
@@ -1035,7 +1258,7 @@ final class ChatViewModel: ObservableObject {
                     to: session, content: draftReply, state: .failed, lease: lease
                 ))
                 if !saveFailed {
-                    let failure = Self.modelFailureNotice(for: serverError)
+                    let failure = modelFailureNotice(for: serverError)
                     reportError(
                         title: failure.title,
                         message: failure.message,
