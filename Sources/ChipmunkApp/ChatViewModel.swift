@@ -2,6 +2,22 @@ import Foundation
 import SwiftUI
 import ChipmunkCore
 
+/// User-facing error shown in the detail pane. Keeps the summary, helpful
+/// guidance, and optional underlying detail separate so the UI can present
+/// the failure without exposing a raw status string as the main message.
+struct ChatErrorNotice: Equatable {
+    enum Action: Equatable {
+        case retryLastReply
+        case retryConnection
+        case reloadSessions
+    }
+
+    var title: String
+    var message: String
+    var detail: String?
+    var action: Action?
+}
+
 /// Owns UI state for the chat screen and drives the store + oMLX client.
 /// Stream completion rules match the Stage-0 prototype: a reply is saved as
 /// `complete` only after an explicit finish record with no malformed
@@ -19,6 +35,28 @@ final class ChatViewModel: ObservableObject {
     /// a Send prompt back when its user-message write never reached disk.
     @Published var draftPrompt = ""
     @Published var statusMessage = ""
+    @Published private var activeNotice: ChatErrorNotice?
+    @Published private var dismissedReplyID: UUID?
+
+    // Keep actionable errors first. Once cleared, the current session's
+    // in-memory reply still needs a warning until it reaches disk.
+    var errorNotice: ChatErrorNotice? {
+        if let activeNotice { return activeNotice }
+        guard let current, let pending = pendingUnsavedReplies[current.id],
+              pending.message.id != dismissedReplyID else { return nil }
+        return ChatErrorNotice(
+            title: "Couldn't save reply",
+            message: "This reply is only in memory. Copy it before quitting. Your next message in this session will retry saving it.",
+            detail: pending.detail,
+            action: nil
+        )
+    }
+
+    /// Incremented when the composer should receive keyboard focus, such as
+    /// after a new session is created or the Send button is clicked. The
+    /// view observes this instead of focusing on every session switch so
+    /// sidebar keyboard navigation keeps focus.
+    @Published private(set) var composerFocusRequest = 0
 
     @Published var showRenameAlert = false
     @Published var renameText = ""
@@ -67,7 +105,7 @@ final class ChatViewModel: ObservableObject {
     /// to that session, instead of being silently dropped. The full message
     /// (including its ID) is kept so concurrent retry attempts can detect
     /// that it was already persisted instead of appending a duplicate.
-    private var pendingUnsavedReplies: [String: ChatMessage] = [:]
+    @Published private var pendingUnsavedReplies: [String: (message: ChatMessage, detail: String)] = [:]
     /// Prompt being sent by the active generation (nil for Retry), and
     /// whether that user-message write has been observed to succeed.
     private var activeSendPrompt: String?
@@ -111,8 +149,16 @@ final class ChatViewModel: ObservableObject {
             if selectedModel.isEmpty || !models.contains(where: { $0.name == selectedModel }) {
                 selectedModel = models.first?.name ?? ""
             }
+            clearErrorNotice(matching: .retryConnection)
         } catch {
-            statusMessage = "Could not list models: \(error.localizedDescription)"
+            let failure = Self.modelFailureNotice(for: error)
+            reportError(
+                title: "Couldn't load models",
+                message: failure.message,
+                detail: failure.detail,
+                action: .retryConnection,
+                status: "Could not list models: \(error.localizedDescription)"
+            )
         }
     }
 
@@ -126,11 +172,132 @@ final class ChatViewModel: ObservableObject {
             let list = try await store.listSessions()
             guard epoch == sessionsRefreshEpoch else { return }
             sessions = list
+            clearErrorNotice(matching: .reloadSessions)
         } catch {
             // Keep the last known sidebar instead of replacing it with an
             // empty list when listing fails (for example, a permission error).
             guard epoch == sessionsRefreshEpoch else { return }
-            statusMessage = "Could not load sessions: \(error.localizedDescription)"
+            reportError(
+                title: "Couldn't load sessions",
+                message: "The session list may be out of date. Check access to the session folder and try again.",
+                detail: error.localizedDescription,
+                action: .reloadSessions,
+                status: "Could not load sessions: \(error.localizedDescription)"
+            )
+        }
+    }
+
+    func requestComposerFocus() {
+        composerFocusRequest += 1
+    }
+
+    func dismissError() {
+        if activeNotice == nil {
+            dismissedReplyID = current.flatMap { pendingUnsavedReplies[$0.id]?.message.id }
+        }
+        activeNotice = nil
+        statusMessage = ""
+    }
+
+    /// Update a non-error status line. Errors are presented separately via
+    /// `reportError` so the UI can give them stronger visual treatment.
+    /// A model-discovery error stays relevant through streaming/stop status
+    /// changes until it is dismissed or refreshed successfully.
+    private func setStatus(
+        _ message: String, preserving actionToKeep: ChatErrorNotice.Action? = nil
+    ) {
+        if let actionToKeep {
+            clearErrorNotice(preserving: actionToKeep)
+        } else {
+            activeNotice = nil
+        }
+        statusMessage = message
+    }
+
+    private func reportError(
+        title: String,
+        message: String,
+        detail: String? = nil,
+        action: ChatErrorNotice.Action? = nil,
+        status: String
+    ) {
+        let trimmedDetail = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeNotice = ChatErrorNotice(
+            title: title,
+            message: message,
+            detail: (trimmedDetail?.isEmpty ?? true) ? nil : trimmedDetail,
+            action: action
+        )
+        statusMessage = status
+    }
+
+    /// Clear the active error after an unrelated action completed, except for
+    /// a model-discovery error that remains relevant until it is dismissed or
+    /// refreshed successfully.
+    private func clearErrorNotice(preserving actionToKeep: ChatErrorNotice.Action) {
+        guard let errorNotice, errorNotice.action != actionToKeep else { return }
+        self.activeNotice = nil
+        statusMessage = ""
+    }
+
+    private func clearErrorNotice(matching action: ChatErrorNotice.Action? = nil) {
+        guard let activeNotice else { return }
+        if let action, activeNotice.action != action { return }
+        self.activeNotice = nil
+        statusMessage = ""
+    }
+
+    private static func modelFailureNotice(
+        for error: Error
+    ) -> (title: String, message: String, detail: String?) {
+        guard let serverError = error as? ModelServerError else {
+            return (
+                "Model request failed",
+                "The local model request couldn't be completed. Try again.",
+                error.localizedDescription
+            )
+        }
+        switch serverError {
+        case .httpStatus(let code, let detail):
+            let technicalDetail = detail.isEmpty ? "HTTP \(code)" : "HTTP \(code): \(detail)"
+            switch code {
+            case 401, 403:
+                return (
+                    "oMLX rejected the request",
+                    "Check the API key in ~/.omlx/settings.json, then retry.",
+                    technicalDetail
+                )
+            case 404:
+                return (
+                    "Model not found",
+                    "The selected model isn't available from oMLX. Choose another model, then retry.",
+                    technicalDetail
+                )
+            case 500...599:
+                return (
+                    "oMLX server error",
+                    "The local model server reported an error. Check its logs, then retry.",
+                    technicalDetail
+                )
+            default:
+                return (
+                    "Model request failed",
+                    "The local model server couldn't complete the request. Try again.",
+                    technicalDetail
+                )
+            }
+        case .transport(let message):
+            return (
+                "Couldn't reach oMLX",
+                "Make sure the local model server is running, then retry.",
+                message
+            )
+        case .incomplete:
+            return (
+                "Reply interrupted",
+                "The local server closed the stream before finishing. Partial text was kept; retry to generate a new reply.",
+                nil
+            )
         }
     }
 
@@ -140,7 +307,7 @@ final class ChatViewModel: ObservableObject {
         // Creating a session mid-stream would move `current` away from
         // the session the stream is writing to.
         guard !isStreaming, activeGeneration == nil else {
-            statusMessage = "Wait for the reply to finish, or stop it first."
+            setStatus("Wait for the reply to finish, or stop it first.", preserving: .retryConnection)
             return
         }
         sessionEpoch += 1
@@ -157,11 +324,18 @@ final class ChatViewModel: ObservableObject {
                 await refreshSessions()
                 return
             }
+            clearErrorNotice(preserving: .retryConnection)
             current = session
+            requestComposerFocus()
             await refreshSessions()
         } catch {
             guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }
-            statusMessage = "Could not create session: \(error.localizedDescription)"
+            reportError(
+                title: "Couldn't create session",
+                message: "The session wasn't created. Check that the sessions folder is writable, then try again.",
+                detail: error.localizedDescription,
+                status: "Could not create session: \(error.localizedDescription)"
+            )
         }
     }
 
@@ -174,6 +348,8 @@ final class ChatViewModel: ObservableObject {
             guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }
             // Restore a reply whose save failed: it only exists in memory
             // until the next send to this session retries persisting it.
+            clearErrorNotice(preserving: .retryConnection)
+            dismissedReplyID = nil
             current = restoringPendingReply(into: loaded)
             if let model = current?.model, !model.isEmpty {
                 selectedModel = model
@@ -181,7 +357,12 @@ final class ChatViewModel: ObservableObject {
             await refreshSessions()
         } catch {
             guard epoch == sessionEpoch, !isStreaming, activeGeneration == nil else { return }
-            statusMessage = "Could not open session: \(error.localizedDescription)"
+            reportError(
+                title: "Couldn't open session",
+                message: "The conversation couldn't be loaded. It may have moved or become unreadable.",
+                detail: error.localizedDescription,
+                status: "Could not open session: \(error.localizedDescription)"
+            )
         }
     }
 
@@ -196,7 +377,7 @@ final class ChatViewModel: ObservableObject {
         // Session changes while a reply is in flight would be overwritten
         // when the stream saves its captured snapshot.
         guard !isStreaming, activeGeneration == nil else {
-            statusMessage = "Wait for the reply to finish, or stop it first."
+            setStatus("Wait for the reply to finish, or stop it first.", preserving: .retryConnection)
             pendingRenameID = nil
             return
         }
@@ -208,11 +389,12 @@ final class ChatViewModel: ObservableObject {
                 // A send or retry may have started while the rename task was loading.
                 guard !isStreaming, activeGeneration == nil else {
                     if epoch == sessionEpoch {
-                        statusMessage = "Wait for the reply to finish, or stop it first."
+                        setStatus("Wait for the reply to finish, or stop it first.", preserving: .retryConnection)
                     }
                     return
                 }
                 _ = try await store.rename(session, title: title)
+                clearErrorNotice(preserving: .retryConnection)
                 if epoch == sessionEpoch, !isStreaming, activeGeneration == nil,
                    current?.id == id {
                     let reloaded = try await store.load(id: id)
@@ -224,7 +406,12 @@ final class ChatViewModel: ObservableObject {
                 await refreshSessions()
             } catch {
                 guard !isStreaming, activeGeneration == nil else { return }
-                statusMessage = "Rename failed: \(error.localizedDescription)"
+                reportError(
+                    title: "Couldn't rename session",
+                    message: "The session title wasn't changed. Check that the sessions folder is writable, then try again.",
+                    detail: error.localizedDescription,
+                    status: "Rename failed: \(error.localizedDescription)"
+                )
             }
         }
         pendingRenameID = nil
@@ -240,12 +427,12 @@ final class ChatViewModel: ObservableObject {
         // Deleting the session a stream is writing to would resurrect it
         // when the stream saves its captured snapshot.
         guard !isStreaming, activeGeneration == nil else {
-            statusMessage = "Wait for the reply to finish, or stop it first."
+            setStatus("Wait for the reply to finish, or stop it first.", preserving: .retryConnection)
             pendingDeleteID = nil
             return
         }
         guard !isDeletingSession else {
-            statusMessage = "Wait for the previous delete to finish."
+            setStatus("Wait for the previous delete to finish.", preserving: .retryConnection)
             pendingDeleteID = nil
             return
         }
@@ -259,9 +446,15 @@ final class ChatViewModel: ObservableObject {
                 try await store.delete(id: id)
             } catch {
                 isDeletingSession = false
-                statusMessage = "Delete failed: \(error.localizedDescription)"
+                reportError(
+                    title: "Couldn't delete session",
+                    message: "The conversation wasn't removed. Check that the sessions folder is writable, then try again.",
+                    detail: error.localizedDescription,
+                    status: "Delete failed: \(error.localizedDescription)"
+                )
                 return
             }
+            clearErrorNotice(preserving: .retryConnection)
             if current?.id == id { current = nil }
             pendingUnsavedReplies[id] = nil
             sessions.removeAll { $0.id == id }
@@ -292,6 +485,7 @@ final class ChatViewModel: ObservableObject {
         generationPhase = .setup
         activeSendPrompt = prompt
         activeSendPromptPersisted = prompt == nil
+        clearErrorNotice(preserving: .retryConnection)
         draftReply = ""
         isStreaming = true
         return (token, lease)
@@ -379,7 +573,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     private func clearPendingReply(for sessionID: String, ifMatching id: UUID) {
-        if pendingUnsavedReplies[sessionID]?.id == id {
+        if pendingUnsavedReplies[sessionID]?.message.id == id {
             pendingUnsavedReplies[sessionID] = nil
         }
     }
@@ -387,7 +581,7 @@ final class ChatViewModel: ObservableObject {
     /// Reapply an in-memory pending reply after reloading a session from disk,
     /// so reconciliation never hides a reply whose save previously failed.
     private func restoringPendingReply(into session: Session) -> Session {
-        guard let pending = pendingUnsavedReplies[session.id] else { return session }
+        guard let pending = pendingUnsavedReplies[session.id]?.message else { return session }
         if session.messages.contains(where: { $0.id == pending.id }) {
             // A save whose return was lost/ignored already persisted it.
             pendingUnsavedReplies[session.id] = nil
@@ -455,7 +649,7 @@ final class ChatViewModel: ObservableObject {
             if setupWasInvalidated(token: token, lease: lease) {
                 throw CancellationError()
             }
-            if let pending = pendingUnsavedReplies[sessionID] {
+            if let pending = pendingUnsavedReplies[sessionID]?.message {
                 if session.messages.contains(where: { $0.id == pending.id }) {
                     clearPendingReply(for: sessionID, ifMatching: pending.id)
                 } else {
@@ -591,7 +785,7 @@ final class ChatViewModel: ObservableObject {
             let model = selectedModel.isEmpty ? (session.model ?? "") : selectedModel
             guard !model.isEmpty else {
                 if activeGeneration == token {
-                    statusMessage = "Pick a model first."
+                    reportMissingModel()
                     finishGeneration(token: token)
                 }
                 return
@@ -602,7 +796,7 @@ final class ChatViewModel: ObservableObject {
             // only complete assistant replies.
             let context = ChatContext.messages(for: session.messages)
             draftReply = ""
-            statusMessage = "streaming…"
+            setStatus("streaming…", preserving: .retryConnection)
             try beginStreaming(token: token)
             await streamReply(
                 session: session, model: model, context: context,
@@ -613,7 +807,7 @@ final class ChatViewModel: ObservableObject {
             // token is still current, finalize here.
             if activeGeneration == token {
                 draftReply = ""
-                statusMessage = "stopped"
+                setStatus("stopped", preserving: .retryConnection)
                 finishGeneration(token: token)
             }
             // A setup write that reached disk before Stop still belongs in
@@ -623,13 +817,23 @@ final class ChatViewModel: ObservableObject {
             let wasCurrent = activeGeneration == token
             finishGeneration(token: token)
             if wasCurrent {
-                statusMessage = "Previous reply could not be saved: \(pendingError.underlying.localizedDescription)"
+                reportError(
+                    title: "Couldn't save previous reply",
+                    message: "Your message wasn't sent because the previous reply couldn't be saved. Check that the sessions folder is writable, then try again.",
+                    detail: pendingError.underlying.localizedDescription,
+                    status: "Previous reply could not be saved: \(pendingError.underlying.localizedDescription)"
+                )
             }
         } catch {
             let wasCurrent = activeGeneration == token
             finishGeneration(token: token)
             if wasCurrent {
-                statusMessage = "Could not save message: \(error.localizedDescription)"
+                reportError(
+                    title: "Couldn't save your message",
+                    message: "The message wasn't sent. Check that the sessions folder is writable, then try again.",
+                    detail: error.localizedDescription,
+                    status: "Could not save message: \(error.localizedDescription)"
+                )
             }
         }
     }
@@ -680,7 +884,7 @@ final class ChatViewModel: ObservableObject {
             let model = selectedModel.isEmpty ? (session.model ?? "") : selectedModel
             guard !model.isEmpty else {
                 if activeGeneration == token {
-                    statusMessage = "Pick a model first."
+                    reportMissingModel()
                     finishGeneration(token: token)
                 }
                 await refreshSessions()
@@ -688,7 +892,7 @@ final class ChatViewModel: ObservableObject {
             }
             session.model = model
             draftReply = ""
-            statusMessage = "streaming…"
+            setStatus("streaming…", preserving: .retryConnection)
             try beginStreaming(token: token)
             await streamReply(
                 session: session, model: model, context: context,
@@ -697,7 +901,7 @@ final class ChatViewModel: ObservableObject {
         } catch is CancellationError {
             if activeGeneration == token {
                 draftReply = ""
-                statusMessage = "stopped"
+                setStatus("stopped", preserving: .retryConnection)
                 finishGeneration(token: token)
             }
             await reconcileStoredSessionIfIdle(sessionID: sessionID)
@@ -705,15 +909,33 @@ final class ChatViewModel: ObservableObject {
             let wasCurrent = activeGeneration == token
             finishGeneration(token: token)
             if wasCurrent {
-                statusMessage = "Previous reply could not be saved: \(pendingError.underlying.localizedDescription)"
+                reportError(
+                    title: "Couldn't save previous reply",
+                    message: "Your message wasn't sent because the previous reply couldn't be saved. Check that the sessions folder is writable, then try again.",
+                    detail: pendingError.underlying.localizedDescription,
+                    status: "Previous reply could not be saved: \(pendingError.underlying.localizedDescription)"
+                )
             }
         } catch {
             let wasCurrent = activeGeneration == token
             finishGeneration(token: token)
             if wasCurrent {
-                statusMessage = "Could not save message: \(error.localizedDescription)"
+                reportError(
+                    title: "Couldn't save your message",
+                    message: "The message wasn't sent. Check that the sessions folder is writable, then try again.",
+                    detail: error.localizedDescription,
+                    status: "Could not save message: \(error.localizedDescription)"
+                )
             }
         }
+    }
+
+    private func reportMissingModel() {
+        reportError(
+            title: "Pick a model first",
+            message: "Choose a model below the message field so the next message can get a reply.",
+            status: "Pick a model first."
+        )
     }
 
     /// Persist the assistant reply. If the write fails, keep the reply
@@ -734,7 +956,7 @@ final class ChatViewModel: ObservableObject {
             pendingUnsavedReplies[session.id] = nil
             return true
         } catch {
-            pendingUnsavedReplies[session.id] = message
+            pendingUnsavedReplies[session.id] = (message, error.localizedDescription)
             statusMessage = "Reply could not be saved: \(error.localizedDescription)"
             if current?.id == session.id {
                 var updated = current!
@@ -775,38 +997,67 @@ final class ChatViewModel: ObservableObject {
                     to: session, content: finalText, state: .failed, lease: lease
                 ))
                 if !saveFailed {
-                    statusMessage = "stream contained \(result.malformed) malformed line(s)"
+                    let count = result.malformed
+                    reportError(
+                        title: "Reply failed",
+                        message: "The model server sent incomplete streaming data. This reply is kept for reference and left out of later context; retry to generate a new response.",
+                        detail: "\(count) malformed stream \(count == 1 ? "line" : "lines").",
+                        action: .retryLastReply,
+                        status: "stream contained \(result.malformed) malformed line(s)"
+                    )
                 }
             } else {
                 saveFailed = !(await saveAssistantMessage(
                     to: session, content: finalText, state: .complete, lease: lease
                 ))
-                if !saveFailed { statusMessage = "done" }
+                if !saveFailed { setStatus("done", preserving: .retryConnection) }
             }
         } catch is CancellationError {
             saveFailed = !(await saveAssistantMessage(
                 to: session, content: draftReply, state: .interrupted, lease: lease
             ))
-            if !saveFailed { statusMessage = "stopped" }
+            if !saveFailed { setStatus("stopped", preserving: .retryConnection) }
         } catch let serverError as ModelServerError {
             if case .incomplete = serverError {
                 saveFailed = !(await saveAssistantMessage(
                     to: session, content: draftReply, state: .interrupted, lease: lease
                 ))
                 if !saveFailed {
-                    statusMessage = "stream ended without completion record"
+                    reportError(
+                        title: "Reply interrupted",
+                        message: "The local server ended the stream before sending a completion marker. Partial text was kept; retry to generate a new response.",
+                        action: .retryLastReply,
+                        status: "stream ended without completion record"
+                    )
                 }
             } else {
                 saveFailed = !(await saveAssistantMessage(
                     to: session, content: draftReply, state: .failed, lease: lease
                 ))
-                if !saveFailed { statusMessage = serverError.localizedDescription }
+                if !saveFailed {
+                    let failure = Self.modelFailureNotice(for: serverError)
+                    reportError(
+                        title: failure.title,
+                        message: failure.message,
+                        detail: failure.detail,
+                        action: .retryLastReply,
+                        status: serverError.localizedDescription
+                    )
+                }
             }
         } catch {
             saveFailed = !(await saveAssistantMessage(
                 to: session, content: draftReply, state: .failed, lease: lease
             ))
-            if !saveFailed { statusMessage = error.localizedDescription }
+            if !saveFailed {
+                reportError(
+                    title: "Reply failed",
+                    message: "An unexpected error stopped this reply. Retry to generate a new response.",
+                    detail: error.localizedDescription,
+                    action: .retryLastReply,
+                    status: error.localizedDescription
+                )
+            }
         }
         // Reload before releasing the claim: while this generation still
         // holds the claim, no session switch or new generation can happen,
@@ -847,7 +1098,7 @@ final class ChatViewModel: ObservableObject {
             generationPhase = .idle
             generationTask = nil
             draftReply = ""
-            statusMessage = "stopped"
+            setStatus("stopped", preserving: .retryConnection)
             isStreaming = false
             // If Send's user-message write has not been observed on disk,
             // keep the prompt in the composer. A write that still returns

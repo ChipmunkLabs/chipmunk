@@ -15,12 +15,14 @@ struct MarkdownView: View, Equatable {
         let blocks = MarkdownParseCache.blocks(for: content)
         if blocks.isEmpty {
             Text(content)
+                .lineSpacing(2)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     blockView(block)
                 }
             }
+            .lineSpacing(2)
         }
     }
 
@@ -178,7 +180,7 @@ struct MarkdownView: View, Equatable {
     private func inlineText(_ runs: [MarkdownRun]) -> some View {
         if runs.contains(where: { $0.math != nil }) {
             let pieces = buildInlinePieces(runs)
-            FlowLayout {
+            FlowLayout(lineSpacing: 2) {
                 ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
                     switch piece.kind {
                     case .text(let text):
