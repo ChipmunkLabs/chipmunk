@@ -35,7 +35,8 @@ let package = Package(
             dependencies: [
                 "ChipmunkCore",
                 .product(name: "SwiftMath", package: "SwiftMath"),
-            ]
+            ],
+            resources: [.copy("Resources/Chipmunk.png")]
         ),
         .testTarget(
             name: "ChipmunkCoreTests",

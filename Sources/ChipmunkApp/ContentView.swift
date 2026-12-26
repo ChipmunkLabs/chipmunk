@@ -2,27 +2,17 @@ import SwiftUI
 import AppKit
 import ChipmunkCore
 
-/// Layout decisions (reversible, for Donghui's review):
-///   - User messages: right-aligned bubble, capped so long prompts stay readable.
-///   - Assistant responses: left-aligned rendered Markdown/LaTeX, no surrounding box.
-///   - Model selector lives in the composer, compact beneath the message field;
-///     attachment control is a disabled placeholder until file uploads land.
-///   - Empty sessions and the no-session state give a direct start action.
-///   - Connection state is always visible in the sidebar footer.
-///   - Sidebar selection uses a darker blue than the system selection tint so
-///     the selected session's secondary metadata keeps readable contrast.
-///   - Each message has an inline copy control; failures use an in-context
-///     banner above the composer and a plain-language explanation in the reply.
 struct ContentView: View {
     @ObservedObject var viewModel: ChatViewModel
-    @State private var selection: String?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    /// In normal windows the hidden-title-bar traffic lights occupy the top
-    /// 28pt safe area, and the top controls sit in that strip beside them.
-    /// Full screen removes that safe area and the traffic lights, so the
-    /// controls must stay in the content area instead of being offset off
-    /// the top edge.
-    @State private var isFullScreen = false
+    let openSettings: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sidebarVisible = true
+    @State private var sidebarWidth: CGFloat = 245
+    @GestureState private var resizeOffset: CGFloat = 0
+    private let topInset: CGFloat = 5
+
+    private var currentSidebarWidth: CGFloat { min(300, max(205, sidebarWidth + resizeOffset)) }
+
     /// Set once when the first session appears so the composer is immediately
     /// ready for keyboard input without stealing focus on later sidebar moves.
     @State private var didInitialFocus = false
@@ -37,37 +27,44 @@ struct ContentView: View {
 
     var body: some View {
         splitView
-            .background(FullScreenObserver { fullScreen in
-                guard isFullScreen != fullScreen else { return }
-                DispatchQueue.main.async {
-                    if isFullScreen != fullScreen {
-                        isFullScreen = fullScreen
-                    }
-                }
-            })
+            // One stationary control survives both sides of the split-view
+            // transition. The window safe area already clears the traffic lights.
+            .overlay(alignment: .topLeading) {
+                sidebarToggleButton(help: sidebarVisible ? "Hide sidebar" : "Show sidebar")
+                    .padding(.leading, 12).padding(.top, topInset)
+            }
     }
 
     private var splitView: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        // Keep the list mounted when folded to preserve its search and
+        // disclosure state. A native split view adds its own toolbar inset.
+        HStack(spacing: 0) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 190, ideal: 220)
-        } detail: {
+                .frame(width: currentSidebarWidth)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .trailing) { resizeHandle }
+                .frame(width: sidebarVisible ? currentSidebarWidth : 0, alignment: .leading)
+                .clipped()
+                .background(.regularMaterial, ignoresSafeAreaEdges: .vertical)
+                .allowsHitTesting(sidebarVisible)
+                .accessibilityHidden(!sidebarVisible)
+                .disabled(!sidebarVisible)
             detail
         }
-        // Keep the split view from squeezing the header and composer
+        // Keep the layout from squeezing the header and composer
         // into a cramped, unreadable layout in a tiny window.
-        .frame(minWidth: 760, minHeight: 520)
+        .frame(minWidth: 800, minHeight: 550)
         // Hidden title bar + no toolbar: no header strip with the
         // traffic-light area, sidebar toggle, or app title. The
         // new-session control lives in the sidebar content instead.
         .toolbar(.hidden, for: .windowToolbar)
-        .alert("Rename session", isPresented: $viewModel.showRenameAlert) {
+        .alert("Rename chat", isPresented: $viewModel.showRenameAlert) {
             TextField("Title", text: $viewModel.renameText)
             Button("Rename") { viewModel.confirmRename() }
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            "Delete this session?",
+            "Delete this chat?",
             isPresented: $viewModel.showDeleteConfirm,
             titleVisibility: .visible
         ) {
@@ -77,14 +74,9 @@ struct ContentView: View {
             Text("The conversation will be removed from this Mac.")
         }
         .onAppear {
-            selection = viewModel.current?.id
+            if viewModel.current == nil { composerFocused = true }
         }
         .onChange(of: viewModel.current?.id) { newValue in
-            // Keep the sidebar selection in sync when a session is created
-            // programmatically (new session / delete fallback).
-            if selection != newValue {
-                selection = newValue
-            }
             if !didInitialFocus, newValue != nil {
                 didInitialFocus = true
                 DispatchQueue.main.async {
@@ -117,99 +109,86 @@ struct ContentView: View {
 
     // MARK: - Sidebar
 
+    private var resizeHandle: some View {
+        Divider()
+            .frame(width: 8, alignment: .trailing)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .updating($resizeOffset) { drag, offset, _ in offset = drag.translation.width }
+                .onEnded { drag in sidebarWidth = min(300, max(205, sidebarWidth + drag.translation.width)) })
+            .onHover { inside in
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .accessibilityLabel("Sidebar width")
+            .accessibilityValue("\(Int(currentSidebarWidth)) points")
+            .accessibilityAdjustableAction { direction in
+                sidebarWidth = min(300, max(205, sidebarWidth + (direction == .increment ? 10 : -10)))
+            }
+    }
+
     private var sidebar: some View {
         VStack(spacing: 0) {
-            // Sidebar toggle sits next to the floating traffic lights in a
-            // normal window, and at the top edge in full screen.
-            HStack {
-                sidebarToggleButton(help: "Hide sidebar")
-                Spacer()
-            }
-            .padding(.leading, topLeadingControlInset)
-            .frame(height: 28, alignment: .top)
-            .offset(y: titleBarOffset)
-            // New session lives in the content now that the window
-            // toolbar is hidden.
-            Button {
-                Task { await viewModel.newSession() }
-            } label: {
-                Label("New session", systemImage: "square.and.pencil")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.bordered)
-            .disabled(viewModel.isStreaming)
-            .help("Create a new session (⌘N)")
-            .accessibilityHint("Creates a blank conversation")
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
-            // Sessions are listed directly — no section header.
-            List(selection: $selection) {
-                ForEach(viewModel.sessions) { summary in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(summary.title)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .foregroundStyle(
-                                selection == summary.id ? Color.white : Color.primary
-                            )
-                        Text(sessionSubtitle(for: summary))
-                            .font(.caption)
-                            .foregroundStyle(
-                                selection == summary.id
-                                    ? Color.white.opacity(0.95)
-                                    : Color.readableSecondary
-                            )
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+            HStack(spacing: 6) {
+                Color.clear.frame(width: 32, height: 36).allowsHitTesting(false)
+                Button {
+                    Task { await viewModel.newSession() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.pencil")
+                        Text("New chat").fontWeight(.medium)
+                        Spacer(minLength: 0)
+                        Text("⌘N").font(.caption).foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .tag(summary.id)
-                    .accessibilityElement(children: .combine)
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(selection == summary.id
-                                  ? Color.accessibleSelection
-                                  : Color.clear)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                    )
-                    .help(sessionHelp(for: summary))
-                    .contextMenu {
-                        Button("Rename…") { viewModel.requestRename(id: summary.id) }
-                        Button("Delete…", role: .destructive) {
-                            viewModel.requestDelete(id: summary.id)
-                        }
-                    }
+                    .padding(.horizontal, 10).frame(height: 36)
+                    .background(GlassSurface(radius: 13))
                 }
+                .buttonStyle(WorkspaceButtonStyle(radius: 13))
+                .disabled(viewModel.isStreaming)
             }
-            // Connection status lives in the sidebar footer: a principal
-            // toolbar item competed with the split-view header and got
-            // squeezed out in narrow windows.
-            Divider()
-            connectionFooter
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-        }
-        .padding(.top, fullScreenTopClearance)
-        .onChange(of: selection) { newValue in
-            if let id = newValue {
-                Task { await viewModel.openSession(id: id) }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+            ChatSidebar(model: viewModel)
+            Divider().padding(.horizontal, 14)
+            HStack(spacing: 4) {
+                connectionFooter
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape").frame(width: 28, height: 28)
+                }
+                .buttonStyle(WorkspaceButtonStyle())
+                .help("Settings (⌘,)").accessibilityLabel("Settings")
+                Button { Task { await viewModel.refreshConnection() } } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
+                }
+                .buttonStyle(WorkspaceButtonStyle())
+                .disabled(viewModel.endpoint == nil || viewModel.isStreaming || viewModel.discoveringModels)
+                .help("Refresh models").accessibilityLabel("Refresh models")
             }
+            .padding(.horizontal, 17).padding(.vertical, 13)
         }
+        .padding(.top, topInset)
     }
 
     // MARK: - Detail
 
     private var detail: some View {
-        Group {
-            if let session = viewModel.current {
-            VStack(spacing: 0) {
+        let welcome = (viewModel.current?.messages.isEmpty ?? true) && !viewModel.isStreaming
+        return VStack(spacing: 0) {
+            if welcome {
+                Spacer(minLength: 0)
+                HStack(spacing: 12) {
+                    ChipmunkMark().frame(width: 49, height: 49)
+                    Text("What can I help with?")
+                        .font(.system(size: 35, weight: .medium, design: .serif))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .padding(.bottom, 24)
+                .accessibilityAddTraits(.isHeader)
+            } else if let session = viewModel.current {
                 GeometryReader { viewport in
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(spacing: 0) {
-                                VStack(alignment: .leading, spacing: 16) {
+                                VStack(alignment: .leading, spacing: 26) {
                                     ForEach(session.messages) { message in
                                         MessageRow(
                                             message: message,
@@ -221,11 +200,6 @@ struct ContentView: View {
                                     }
                                     if viewModel.isStreaming {
                                         StreamingRow(draft: viewModel.draftReply)
-                                    }
-                                    if session.messages.isEmpty && !viewModel.isStreaming {
-                                        emptyTranscriptView(
-                                            viewportHeight: Double(viewport.size.height)
-                                        )
                                     }
                                 }
                                 .padding(20)
@@ -268,6 +242,17 @@ struct ContentView: View {
                             )
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Fade only the portion that runs below the viewport.
+                        // At the end of a chat even the last line stays opaque.
+                        .mask {
+                            let remaining = transcriptMetrics.contentHeight - transcriptMetrics.offset
+                                - Double(viewport.size.height)
+                            VStack(spacing: 0) {
+                                Color.black
+                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: CGFloat(min(34, max(0, remaining))))
+                            }
+                        }
                         .coordinateSpace(name: "transcriptScroll")
                         .onChange(of: viewport.size.height) { newHeight in
                             scrollFollow.update(
@@ -294,105 +279,35 @@ struct ContentView: View {
                         }
                     }
                 }
-                VStack(spacing: 0) {
-                    if let notice = viewModel.errorNotice {
-                        ErrorBanner(
-                            notice: notice,
-                            onAction: { performErrorAction(notice.action) },
-                            onDismiss: { viewModel.dismissError() }
-                        )
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
-                    }
-                    composer
-                    if viewModel.errorNotice == nil, !viewModel.statusMessage.isEmpty {
-                        Text(viewModel.statusMessage)
-                            .font(.caption)
-                            .foregroundStyle(Color.readableSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
-                    }
-                }
-                .layoutPriority(1)
+            } else {
+                Spacer(minLength: 0)
             }
-        } else {
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                VStack(spacing: 10) {
-                    Text("🐿️")
-                        .font(.system(size: 48))
-                        .accessibilityHidden(true)
-                    Text("Chipmunk")
-                        .font(.title.weight(.semibold))
-                    Text("Pick a session or start a new one.")
-                        .foregroundStyle(Color.readableSecondary)
-                        .multilineTextAlignment(.center)
-                    Button {
-                        Task { await viewModel.newSession() }
-                    } label: {
-                        Label("New session", systemImage: "square.and.pencil")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(viewModel.isStreaming)
-                    .padding(.top, 4)
-                    .help("Create a new session (⌘N)")
-                    .accessibilityHint("Creates a blank conversation")
-                }
-                .padding(24)
-                Spacer(minLength: 0)
-                // Errors can happen before any conversation is open, such
-                // as a failed session-list load or a failed New session
-                // create. Keep them visible here too instead of hiding them
-                // behind the no-session placeholder.
+            VStack(spacing: 6) {
                 if let notice = viewModel.errorNotice {
                     ErrorBanner(
                         notice: notice,
                         onAction: { performErrorAction(notice.action) },
                         onDismiss: { viewModel.dismissError() }
                     )
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: 620)
-                } else if !viewModel.statusMessage.isEmpty {
-                    Text(viewModel.statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(Color.readableSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+                } else if !["", "done", "streaming…"].contains(viewModel.statusMessage) {
+                    Text(viewModel.statusMessage).font(.caption).foregroundStyle(Color.readableSecondary)
                 }
+                PromptBox(model: viewModel, focused: $composerFocused, welcome: welcome)
+                    .padding(.top, welcome ? 0 : 14)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 24).padding(.bottom, 18)
+            .layoutPriority(1)
+            if welcome { Spacer(minLength: 0) }
         }
-        }
-        // When folded, the toggle moves here — next to the traffic
-        // lights, which now float over the detail pane.
-        .overlay(alignment: .topLeading) {
-            if columnVisibility == .detailOnly {
-                sidebarToggleButton(help: "Show sidebar")
-                    .padding(.top, fullScreenTopClearance)
-                    .padding(.leading, topLeadingControlInset)
-                    .offset(y: titleBarOffset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WorkspaceBackground())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.23), value: welcome)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !welcome && !sidebarVisible {
+                Color.clear.frame(height: 44).allowsHitTesting(false)
             }
         }
-    }
-
-    private var titleBarOffset: CGFloat {
-        isFullScreen ? 0 : -28
-    }
-
-    private var topLeadingControlInset: CGFloat {
-        isFullScreen ? 12 : 72
-    }
-
-    /// Full-screen windows have a system titlebar/toolbar reveal strip across
-    /// the top of the screen (44pt on macOS) that receives mouse clicks
-    /// instead of the window underneath. In a normal window the hidden-title
-    /// bar controls occupy that space beside the traffic lights; in full
-    /// screen, reserve room below it so sidebar controls remain clickable.
-    private var fullScreenTopClearance: CGFloat {
-        isFullScreen ? 46 : 0
     }
 
     private func performErrorAction(_ action: ChatErrorNotice.Action?) {
@@ -441,13 +356,17 @@ struct ContentView: View {
 
     private func sidebarToggleButton(help: String) -> some View {
         Button {
-            columnVisibility = columnVisibility == .all ? .detailOnly : .all
+            withAnimation(reduceMotion ? nil : .timingCurve(0.25, 0.8, 0.25, 1, duration: 0.24)) {
+                sidebarVisible.toggle()
+            }
         } label: {
             Image(systemName: "sidebar.left")
-                .frame(width: 28, height: 28)
+                .font(.system(size: 15))
+                .frame(width: 32, height: 36)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WorkspaceButtonStyle())
+        .keyboardShortcut("s", modifiers: [.control, .command])
         .foregroundStyle(Color.readableSecondary)
         .accessibilityLabel(help)
         .help(help)
@@ -466,8 +385,8 @@ struct ContentView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            if case .connected(let model) = viewModel.connection, !model.isEmpty {
-                Text(model)
+            if case .connected = viewModel.connection {
+                Text(verbatim: viewModel.endpoint?.url.absoluteString ?? "")
                     .font(.caption2)
                     .foregroundStyle(Color.readableSecondary)
                     .lineLimit(1)
@@ -475,23 +394,25 @@ struct ContentView: View {
                     .padding(.leading, 14)
             }
         }
-        .help(viewModel.connection.label)
+        .help(viewModel.endpoint == nil ? "Set a local API in Settings (⌘,)" : viewModel.connection.label)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Connection status: \(viewModel.connection.label)")
+        .accessibilityLabel("Connection status: \(connectionSummary)")
     }
 
     private var connectionSummary: String {
+        if viewModel.endpoint == nil { return "No API set" }
         switch viewModel.connection {
         case .checking:
-            return "Checking omlx…"
+            return "Connecting…"
         case .connected:
-            return "omlx reachable"
+            return "Local API online"
         case .unavailable:
-            return "omlx unreachable"
+            return "Local API offline"
         }
     }
 
     private var connectionColor: Color {
+        if viewModel.endpoint == nil { return .secondary }
         switch viewModel.connection {
         case .checking:
             return .orange
@@ -502,179 +423,6 @@ struct ContentView: View {
         }
     }
 
-    private func sessionSubtitle(for summary: SessionSummary) -> String {
-        let count = summary.messageCount
-        let noun = count == 1 ? "message" : "messages"
-        return "\(count) \(noun) · \(summary.model ?? "no model")"
-    }
-
-    private func sessionHelp(for summary: SessionSummary) -> String {
-        "\(summary.title)\n\(sessionSubtitle(for: summary))"
-    }
-
-    // MARK: - Empty states
-
-    @ViewBuilder
-    private func emptyTranscriptView(viewportHeight: Double) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: "text.bubble")
-                .font(.system(size: 28, weight: .regular))
-                .foregroundStyle(Color.readableSecondary)
-                .accessibilityHidden(true)
-            Text("Start a conversation")
-                .font(.title3.weight(.semibold))
-            Text("Send a message below. Replies stream from your local model.")
-                .foregroundStyle(Color.readableSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 24)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: max(0, viewportHeight - 40),
-            alignment: .center
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: - Composer
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 8) {
-                Button {
-                    // Placeholder: file attachments are not implemented yet.
-                } label: {
-                    Image(systemName: "paperclip")
-                }
-                .disabled(true)
-                .help("Attachments coming soon")
-                .accessibilityLabel("Attach file")
-                .accessibilityHint("Attachments are not available yet")
-
-                ZStack(alignment: .topLeading) {
-                    TextField(
-                        "",
-                        text: $viewModel.draftPrompt,
-                        axis: .vertical
-                    )
-                        .textFieldStyle(.roundedBorder)
-                        .lineLimit(1...6)
-                        .focused($composerFocused)
-                        .disabled(viewModel.isStreaming)
-                        .onSubmit {
-                            viewModel.sendDraft()
-                            viewModel.requestComposerFocus()
-                        }
-                        .accessibilityLabel("Message")
-                        .accessibilityHint("Press Return to send")
-                    if viewModel.draftPrompt.isEmpty {
-                        // The system placeholder color is too faint on the
-                        // rounded field (about 1.8:1). Draw our own readable
-                        // placeholder without intercepting clicks or focus.
-                        Text("Ask something… (Return to send)")
-                            .foregroundStyle(Color.readablePlaceholder)
-                            .padding(.leading, 11)
-                            .padding(.top, 3)
-                            .opacity(viewModel.isStreaming ? 0.5 : 1)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-
-                if viewModel.isStreaming {
-                    Button("Stop") {
-                        viewModel.stop()
-                        viewModel.requestComposerFocus()
-                    }
-                    .help("Stop generating the current reply")
-                } else {
-                    Button("Send") {
-                        viewModel.sendDraft()
-                        viewModel.requestComposerFocus()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(trimmedDraft.isEmpty)
-                    .help(trimmedDraft.isEmpty
-                          ? "Type a message to send"
-                          : "Send the message (Return)")
-                }
-            }
-
-            HStack(spacing: 6) {
-                modelPicker
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-
-    private var trimmedDraft: String {
-        viewModel.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var modelOptions: [String] {
-        var names = viewModel.models.map(\.name)
-        if !viewModel.selectedModel.isEmpty,
-           !names.contains(viewModel.selectedModel) {
-            names.insert(viewModel.selectedModel, at: 0)
-        }
-        return names
-    }
-
-    @ViewBuilder
-    private var modelPicker: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "cpu")
-                .font(.caption)
-                .foregroundStyle(Color.readableSecondary)
-                .accessibilityHidden(true)
-
-            if viewModel.models.isEmpty {
-                HStack(spacing: 5) {
-                    Text(viewModel.selectedModel.isEmpty
-                         ? "No models found"
-                         : viewModel.selectedModel)
-                        .font(.callout)
-                        .foregroundStyle(Color.readableSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if !viewModel.selectedModel.isEmpty {
-                        Text("unavailable")
-                            .font(.caption)
-                            .foregroundStyle(Color.readableSecondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-                .frame(maxWidth: 340, alignment: .leading)
-                .help(viewModel.selectedModel.isEmpty
-                      ? "No models are available from the local server"
-                      : "Current model is unavailable because the model list could not be loaded")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Model")
-                .accessibilityValue(viewModel.selectedModel.isEmpty
-                                   ? "No models found"
-                                   : "\(viewModel.selectedModel), unavailable")
-            } else {
-                Picker("Model", selection: $viewModel.selectedModel) {
-                    ForEach(modelOptions, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: 340, alignment: .leading)
-                .help("Choose a model for the next message")
-                .accessibilityLabel("Model")
-                .accessibilityValue(viewModel.selectedModel.isEmpty
-                                   ? "No model selected"
-                                   : viewModel.selectedModel)
-            }
-        }
-    }
 }
 
 // MARK: - Message rows
@@ -706,18 +454,19 @@ private struct MessageRow: View {
                         }
                     }
                     Text(message.content)
-                        .lineSpacing(2)
+                        .font(.system(size: 15))
+                        .lineSpacing(3)
                         .textSelection(.enabled)
-                        .padding(10)
-                        .background(Color.secondary.opacity(0.15))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .frame(maxWidth: 560, alignment: .trailing)
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text("Assistant")
+                    ChipmunkMark().frame(width: 21, height: 21)
+                    Text("Chipmunk")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.readableSecondary)
                     if message.state != .complete {
@@ -920,11 +669,11 @@ private struct ErrorBanner: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.red.opacity(0.09))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Color.red.opacity(0.32), lineWidth: 1)
         )
     }
@@ -939,7 +688,7 @@ private struct ErrorBanner: View {
     private func actionHelp(for action: ChatErrorNotice.Action) -> String {
         switch action {
         case .retryLastReply: return "Generate a new reply to the original prompt"
-        case .retryConnection: return "Reload the model list from oMLX"
+        case .retryConnection: return "Reload local models"
         case .reloadSessions: return "Reload the session list"
         }
     }
@@ -951,14 +700,15 @@ private struct StreamingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text("Assistant")
+                ChipmunkMark().frame(width: 21, height: 21)
+                    Text("Chipmunk")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.readableSecondary)
                 MessageStateBadge(state: .streaming)
             }
             Group {
                 if draft.isEmpty {
-                    Text("…")
+                    ProgressView().controlSize(.small).accessibilityLabel("Generating reply")
                 } else {
                     MarkdownView(content: draft)
                         .equatable()
@@ -967,109 +717,4 @@ private struct StreamingRow: View {
             .textSelection(.enabled)
         }
     }
-}
-
-private extension Color {
-    /// High-contrast secondary text for captions and metadata (about 5:1 on
-    /// the light detail surface and 9:1 in dark mode).
-    static let readableSecondary = Color.primary.opacity(0.72)
-    /// Placeholder text that remains readable before the composer is focused.
-    static let readablePlaceholder = Color.primary.opacity(0.68)
-    /// Darker system-blue selection tint that keeps white text above 4.5:1.
-    static let accessibleSelection = Color(red: 0.03, green: 0.29, blue: 0.64)
-}
-
-// MARK: - Window state
-
-/// Reports whether the hosting window is in full screen. A normal hidden
-/// title bar leaves 28pt at the top for the traffic lights; full screen
-/// removes that inset, so the top controls must not stay offset upward.
-private struct FullScreenObserver: NSViewRepresentable {
-    var onChange: (Bool) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onChange: onChange)
-    }
-
-    func makeNSView(context: Context) -> WindowObserverView {
-        let view = WindowObserverView()
-        view.onWindowChange = { [weak coordinator = context.coordinator] window in
-            coordinator?.attach(to: window)
-        }
-        return view
-    }
-
-    func updateNSView(_ nsView: WindowObserverView, context: Context) {
-        context.coordinator.onChange = onChange
-        nsView.onWindowChange = { [weak coordinator = context.coordinator] window in
-            coordinator?.attach(to: window)
-        }
-    }
-
-    final class Coordinator {
-        var onChange: (Bool) -> Void
-        private weak var window: NSWindow?
-        private var tokens: [NSObjectProtocol] = []
-        private var lastReported: Bool?
-
-        init(onChange: @escaping (Bool) -> Void) {
-            self.onChange = onChange
-        }
-
-        func attach(to window: NSWindow?) {
-            guard window !== self.window else {
-                report(window?.styleMask.contains(.fullScreen) ?? false)
-                return
-            }
-            tokens.forEach(NotificationCenter.default.removeObserver)
-            tokens.removeAll()
-            self.window = window
-            report(window?.styleMask.contains(.fullScreen) ?? false)
-            guard let window else { return }
-            let center = NotificationCenter.default
-            for name in [
-                NSWindow.willEnterFullScreenNotification,
-                NSWindow.didEnterFullScreenNotification,
-            ] {
-                tokens.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    self?.report(true)
-                })
-            }
-            tokens.append(center.addObserver(
-                forName: NSWindow.didExitFullScreenNotification,
-                object: window,
-                queue: .main
-            ) { [weak self, weak window] _ in
-                guard let window else { return }
-                self?.report(window.styleMask.contains(.fullScreen))
-            })
-        }
-
-        private func report(_ fullScreen: Bool) {
-            guard lastReported != fullScreen else { return }
-            lastReported = fullScreen
-            let callback = onChange
-            DispatchQueue.main.async {
-                callback(fullScreen)
-            }
-        }
-
-        deinit {
-            tokens.forEach(NotificationCenter.default.removeObserver)
-        }
-    }
-}
-
-private final class WindowObserverView: NSView {
-    var onWindowChange: ((NSWindow?) -> Void)?
-    private weak var reportedWindow: NSWindow?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        guard window !== reportedWindow else { return }
-        reportedWindow = window
-        onWindowChange?(window)
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

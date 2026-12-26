@@ -36,6 +36,19 @@ chmod +x "$APP/Contents/MacOS/Chipmunk"
 PRODUCTS_DIR=".build/out/Products/$PRODUCT_DIR"
 cp -R "$PRODUCTS_DIR/SwiftMath_SwiftMath.bundle" "$APP/Contents/Resources/"
 
+# The app and Dock icon share the same unmodified artwork. Generate the
+# standard macOS icon sizes at packaging time, outside the source tree.
+cp -R "$PRODUCTS_DIR/Chipmunk_ChipmunkApp.bundle" "$APP/Contents/Resources/"
+ICONSET=".build/out/Chipmunk.iconset"
+mkdir -p "$ICONSET"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" Sources/ChipmunkApp/Resources/Chipmunk.png \
+        --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z "$((size * 2))" "$((size * 2))" Sources/ChipmunkApp/Resources/Chipmunk.png \
+        --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Chipmunk.icns"
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -45,6 +58,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <string>Chipmunk</string>
     <key>CFBundleDisplayName</key>
     <string>Chipmunk</string>
+    <key>CFBundleIconFile</key>
+    <string>Chipmunk.icns</string>
     <key>CFBundleExecutable</key>
     <string>Chipmunk</string>
     <key>CFBundleIdentifier</key>
