@@ -15,9 +15,9 @@ Web search was another sticking point. I got a separate search tool working in o
 Prerequisites: macOS with full Xcode installed. The SwiftUI app and the
 Swift Testing suite need Xcode; Command Line Tools alone are not enough
 to build the app or run `swift test`. Verified locally with Xcode 27.3 /
-Swift 6.4.4 on macOS 27.3 (arm64). A running oMLX server is only needed
-for live chat (default endpoint `http://127.0.0.1:8000`) — it is not
-required to build, test, or package the app.
+Swift 6.4.4 on macOS 27.3 (arm64). Only live chat needs a running
+model server. Chipmunk starts without a provider and makes no model
+requests until you configure one.
 
 From a clean checkout:
 
@@ -41,6 +41,55 @@ schema files are migrated atomically on load; files from newer
 unsupported schema are refused and left unchanged. If listing sessions
 fails, the app keeps the existing sidebar and reports the error in its
 status message instead of replacing the list with an empty one.
+
+### Settings
+
+Click the gear or press ⌘, to open Settings inside the chat window.
+Choose **Local API** and enter a
+base URL such as `http://localhost:1234/v1` and click **Save and connect**.
+A bare origin uses `/v1`. An explicit base path is used as entered.
+The server must support OpenAI-compatible `GET /models` and streaming
+`POST /chat/completions` under that path. Chipmunk accepts loopback addresses on
+`localhost`, `127.0.0.1` or `[::1]`. The desktop app starts with no provider
+and never imports oMLX credentials.
+
+If the server requires a bearer token, enter it in **API key**. By default
+the key stays in memory until you disconnect or quit. Use **Choose save
+folder** to save it on a local volume. Chipmunk encrypts the file for that
+exact API address and stores the encryption key in macOS Keychain. To change
+the save location, re-enter the token and choose another folder. **Forget
+key** removes the credential. **Disconnect** forgets both the key and the
+address and keeps the chats.
+
+Once connected, click the model below the prompt. When the server lists
+reasoning effort levels for a model, select its effort here and click the
+model name to open the model list. Chipmunk keeps choices per model until
+you switch providers or quit. It sends the selected value as
+`reasoning_effort` on sends and retries. Recognized GPT-OSS IDs use low,
+medium and high when the server supplies no levels. Other models without
+effort metadata open the model list directly and omit that field.
+
+Sending in an existing chat includes conversation context in the request to
+the selected server. Suggestions fill an editable draft without sending.
+
+**Appearance** controls System, Light or Dark mode and the accent theme.
+**Reset → Full Reset** requires typing `RESET` and confirming. This deletes
+local chats, drafts, project groupings, saved API credentials and preferences.
+Project files and separate backups are preserved.
+
+### Projects and folders
+
+Create a project with or without a local folder. Click **Local** or
+**Remote** above the prompt to change a folder without creating a project.
+Linked folders apply to the whole project, or just the current chat in
+Recents. For Remote, use **Connect** to open an SMB share in Finder, sign in
+there, then choose a connected device and a folder on it. Remote folders
+are required. Finder manages the connection and sign-in.
+
+Chat history always stays in `~/Library/Application Support/Chipmunk/sessions`.
+Folder links and project groups are Mac preferences, separate from backups.
+Linking a folder does not send its contents to the model. The permission
+selector is a preview and does not grant access.
 
 ### Backing up and restoring conversations
 
