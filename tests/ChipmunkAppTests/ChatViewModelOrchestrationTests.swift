@@ -1979,6 +1979,8 @@ struct ChatViewModelOrchestrationTests {
         ])
 
         await viewModel.openSession(id: sessionB.id)
+        #expect(viewModel.statusMessage.isEmpty)
+        #expect(viewModel.errorNotice == nil)
         await fx.gatedStore.failNext("appendMessage")
         viewModel.send("question B")
         try await waitUntil("failed save B stays visible in memory") {
@@ -1990,10 +1992,15 @@ struct ChatViewModelOrchestrationTests {
         ])
 
         await viewModel.openSession(id: sessionA.id)
+        #expect(viewModel.errorNotice?.title == "Couldn't save reply")
         #expect(transcript(viewModel) == [
             "user:question A:complete",
             "assistant:answer A:complete",
         ])
+        viewModel.dismissError()
+        #expect(viewModel.errorNotice == nil)
+        await viewModel.openSession(id: sessionA.id)
+        #expect(viewModel.errorNotice?.title == "Couldn't save reply")
         viewModel.send("follow-up A")
         try await waitUntil("follow-up A completes") {
             !viewModel.isStreaming && viewModel.current?.messages.count == 4
@@ -2007,6 +2014,7 @@ struct ChatViewModelOrchestrationTests {
         ])
 
         await viewModel.openSession(id: sessionB.id)
+        #expect(viewModel.errorNotice?.title == "Couldn't save reply")
         #expect(transcript(viewModel) == [
             "user:question B:complete",
             "assistant:answer B:complete",
@@ -2022,6 +2030,10 @@ struct ChatViewModelOrchestrationTests {
             "user:follow-up B:complete",
             "assistant:follow-up B answer:complete",
         ])
+
+        #expect(viewModel.errorNotice == nil)
+        await viewModel.openSession(id: sessionA.id)
+        #expect(viewModel.errorNotice == nil)
 
         let requests = try decodedRequests(fx.stub)
         #expect(requests.count == 4)

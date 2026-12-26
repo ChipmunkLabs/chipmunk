@@ -35,7 +35,22 @@ final class ChatViewModel: ObservableObject {
     /// a Send prompt back when its user-message write never reached disk.
     @Published var draftPrompt = ""
     @Published var statusMessage = ""
-    @Published private(set) var errorNotice: ChatErrorNotice?
+    @Published private var activeNotice: ChatErrorNotice?
+    @Published private var dismissedReplyID: UUID?
+
+    // Keep actionable errors first. Once cleared, the current session's
+    // in-memory reply still needs a warning until it reaches disk.
+    var errorNotice: ChatErrorNotice? {
+        if let activeNotice { return activeNotice }
+        guard let current, let pending = pendingUnsavedReplies[current.id],
+              pending.message.id != dismissedReplyID else { return nil }
+        return ChatErrorNotice(
+            title: "Couldn't save reply",
+            message: "This reply is only in memory. Copy it before quitting. Your next message in this session will retry saving it.",
+            detail: pending.detail,
+            action: nil
+        )
+    }
 
     /// Incremented when the composer should receive keyboard focus, such as
     /// after a new session is created or the Send button is clicked. The
@@ -90,7 +105,7 @@ final class ChatViewModel: ObservableObject {
     /// to that session, instead of being silently dropped. The full message
     /// (including its ID) is kept so concurrent retry attempts can detect
     /// that it was already persisted instead of appending a duplicate.
-    private var pendingUnsavedReplies: [String: ChatMessage] = [:]
+    @Published private var pendingUnsavedReplies: [String: (message: ChatMessage, detail: String)] = [:]
     /// Prompt being sent by the active generation (nil for Retry), and
     /// whether that user-message write has been observed to succeed.
     private var activeSendPrompt: String?
@@ -177,7 +192,10 @@ final class ChatViewModel: ObservableObject {
     }
 
     func dismissError() {
-        errorNotice = nil
+        if activeNotice == nil {
+            dismissedReplyID = current.flatMap { pendingUnsavedReplies[$0.id]?.message.id }
+        }
+        activeNotice = nil
         statusMessage = ""
     }
 
@@ -191,7 +209,7 @@ final class ChatViewModel: ObservableObject {
         if let actionToKeep {
             clearErrorNotice(preserving: actionToKeep)
         } else {
-            errorNotice = nil
+            activeNotice = nil
         }
         statusMessage = message
     }
@@ -204,7 +222,7 @@ final class ChatViewModel: ObservableObject {
         status: String
     ) {
         let trimmedDetail = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
-        errorNotice = ChatErrorNotice(
+        activeNotice = ChatErrorNotice(
             title: title,
             message: message,
             detail: (trimmedDetail?.isEmpty ?? true) ? nil : trimmedDetail,
@@ -218,14 +236,14 @@ final class ChatViewModel: ObservableObject {
     /// refreshed successfully.
     private func clearErrorNotice(preserving actionToKeep: ChatErrorNotice.Action) {
         guard let errorNotice, errorNotice.action != actionToKeep else { return }
-        self.errorNotice = nil
+        self.activeNotice = nil
         statusMessage = ""
     }
 
     private func clearErrorNotice(matching action: ChatErrorNotice.Action? = nil) {
-        guard let errorNotice else { return }
-        if let action, errorNotice.action != action { return }
-        self.errorNotice = nil
+        guard let activeNotice else { return }
+        if let action, activeNotice.action != action { return }
+        self.activeNotice = nil
         statusMessage = ""
     }
 
@@ -331,6 +349,7 @@ final class ChatViewModel: ObservableObject {
             // Restore a reply whose save failed: it only exists in memory
             // until the next send to this session retries persisting it.
             clearErrorNotice(preserving: .retryConnection)
+            dismissedReplyID = nil
             current = restoringPendingReply(into: loaded)
             if let model = current?.model, !model.isEmpty {
                 selectedModel = model
@@ -554,7 +573,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     private func clearPendingReply(for sessionID: String, ifMatching id: UUID) {
-        if pendingUnsavedReplies[sessionID]?.id == id {
+        if pendingUnsavedReplies[sessionID]?.message.id == id {
             pendingUnsavedReplies[sessionID] = nil
         }
     }
@@ -562,7 +581,7 @@ final class ChatViewModel: ObservableObject {
     /// Reapply an in-memory pending reply after reloading a session from disk,
     /// so reconciliation never hides a reply whose save previously failed.
     private func restoringPendingReply(into session: Session) -> Session {
-        guard let pending = pendingUnsavedReplies[session.id] else { return session }
+        guard let pending = pendingUnsavedReplies[session.id]?.message else { return session }
         if session.messages.contains(where: { $0.id == pending.id }) {
             // A save whose return was lost/ignored already persisted it.
             pendingUnsavedReplies[session.id] = nil
@@ -630,7 +649,7 @@ final class ChatViewModel: ObservableObject {
             if setupWasInvalidated(token: token, lease: lease) {
                 throw CancellationError()
             }
-            if let pending = pendingUnsavedReplies[sessionID] {
+            if let pending = pendingUnsavedReplies[sessionID]?.message {
                 if session.messages.contains(where: { $0.id == pending.id }) {
                     clearPendingReply(for: sessionID, ifMatching: pending.id)
                 } else {
@@ -937,13 +956,8 @@ final class ChatViewModel: ObservableObject {
             pendingUnsavedReplies[session.id] = nil
             return true
         } catch {
-            pendingUnsavedReplies[session.id] = message
-            reportError(
-                title: "Couldn't save reply",
-                message: "The reply is still visible here, but it wasn't saved to disk. It will be saved automatically on your next message in this session.",
-                detail: error.localizedDescription,
-                status: "Reply could not be saved: \(error.localizedDescription)"
-            )
+            pendingUnsavedReplies[session.id] = (message, error.localizedDescription)
+            statusMessage = "Reply could not be saved: \(error.localizedDescription)"
             if current?.id == session.id {
                 var updated = current!
                 if !updated.messages.contains(where: { $0.id == message.id }) {
