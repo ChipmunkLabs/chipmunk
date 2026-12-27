@@ -347,7 +347,8 @@ final class ChatViewModel: ObservableObject {
         sessions = []
         current = nil
         projects = ChatProjects()
-        for key in [ChatProjects.key, "appearance", "accentTheme"] {
+        for key in [ChatProjects.key, "appearance", "accentTheme",
+                    WorkspaceLogo.manualKey, WorkspaceLogo.automaticKey] {
             preferences?.removeObject(forKey: key)
         }
         pendingUnsavedReplies = [:]
@@ -393,7 +394,7 @@ final class ChatViewModel: ObservableObject {
 
     /// Suggestions are drafts. Preserve anything the user has already typed.
     func insertSuggestion(_ prompt: String) {
-        guard !isStreaming, current?.messages.isEmpty ?? true else { return }
+        guard !isStreaming, !resetting, current?.messages.isEmpty ?? true else { return }
         if draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             draftPrompt = prompt
         } else if !draftPrompt.hasSuffix(prompt) {

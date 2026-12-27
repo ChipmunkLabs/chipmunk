@@ -67,7 +67,7 @@ struct ModelControl: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { showingModels.toggle() } label: {
                 HStack(spacing: 9) {
-                    ChipmunkMark().frame(width: 22, height: 22)
+                    ChipmunkMark(size: 22)
                     Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down")

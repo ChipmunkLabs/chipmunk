@@ -27,15 +27,6 @@ enum WorkspaceTheme: String, CaseIterable {
         }
     }
 
-    var selection: Color {
-        switch self {
-        case .chipmunk: return Color(red: 0.19, green: 0.29, blue: 0.41)
-        case .claude: return Color(red: 0.57, green: 0.25, blue: 0.16)
-        case .chatGPT: return Color(white: 0.22)
-        case .cursor: return Color(red: 0.29, green: 0.30, blue: 0.65)
-        }
-    }
-
     var tint: Color { self == .chipmunk ? .blue : color }
 }
 
@@ -54,76 +45,221 @@ struct WorkspaceSettings: View {
     @ObservedObject var model: ChatViewModel
     @Binding var appearance: WorkspaceAppearance
     @Binding var theme: WorkspaceTheme
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var pane = Pane.api
+    @Binding var automatic: Bool
+    @Binding var manual: WorkspaceLogo
+    let back: () -> Void
+    @State private var pane = Pane.appearance
 
     private enum Pane: String, CaseIterable {
-        case api = "Local API", appearance = "Appearance", reset = "Reset"
+        case appearance = "Appearance", api = "Local API", reset = "Data & reset"
+
+        var symbol: String {
+            switch self {
+            case .appearance: return "paintpalette"
+            case .api: return "server.rack"
+            case .reset: return "externaldrive"
+            }
+        }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                ChipmunkMark().frame(width: 28, height: 28)
-                Text("Settings").font(.title3.weight(.semibold))
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(model.resetting || model.changingProvider)
-            }
-            .padding(.bottom, 15)
-            Picker("Settings", selection: $pane) {
-                ForEach(Pane.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
-            }
-            .labelsHidden().pickerStyle(.segmented)
-            .disabled(model.resetting || model.changingProvider)
-            .padding(.bottom, 2)
-            .frame(maxWidth: .infinity)
-            Group {
-                switch pane {
-                case .api: LocalAPISettings(model: model).id(model.resetEpoch)
-                case .appearance: appearancePane
-                case .reset: ResetSettings(model: model)
+        GeometryReader { bounds in
+            let wide = bounds.size.width >= 780
+            let compact = bounds.size.height < 660
+            HStack(spacing: 0) {
+                if wide {
+                    navigation
+                    Divider().ignoresSafeArea()
                 }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if wide {
+                            Text(pane.rawValue).font(.system(size: compact ? 24 : 28, weight: .semibold))
+                                .accessibilityAddTraits(.isHeader)
+                        } else {
+                            HStack {
+                                ChipmunkMark(size: 26)
+                                Text("Settings").font(.title2.weight(.semibold))
+                                    .accessibilityAddTraits(.isHeader)
+                                Spacer()
+                                BackToChat(action: back).foregroundStyle(Color.readableSecondary)
+                            }
+                            .disabled(model.resetting || model.changingProvider)
+                            Picker("Settings", selection: $pane) {
+                                ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            .labelsHidden().pickerStyle(.segmented)
+                            .disabled(model.resetting || model.changingProvider)
+                        }
+                        switch pane {
+                        case .api: LocalAPISettings(model: model).id(model.resetEpoch)
+                        case .appearance:
+                            AppearanceSettings(appearance: $appearance, theme: $theme,
+                                               automatic: $automatic, manual: $manual, compact: compact)
+                        case .reset: ResetSettings(model: model)
+                        }
+                    }
+                    .frame(maxWidth: 660, alignment: .leading)
+                    .padding(.horizontal, wide ? 36 : 16).padding(.vertical, compact ? 14 : 32)
+                    .frame(maxWidth: .infinity)
+                }
+                .id(pane)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(.horizontal, 22).padding(.top, 20)
-        .frame(width: 530, height: 455)
     }
 
-    private var appearancePane: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Appearance").font(.headline)
-            Picker("Appearance", selection: $appearance) {
-                ForEach(WorkspaceAppearance.allCases, id: \.self) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }.pickerStyle(.segmented).labelsHidden()
-            Divider().padding(.vertical, 4)
-            Text("Accent theme").font(.headline)
-            HStack(spacing: 8) {
-                ForEach(WorkspaceTheme.allCases, id: \.self) { option in
-                    Button { theme = option } label: {
-                        VStack(spacing: 9) {
-                            Circle().fill(option.color).frame(width: 24, height: 24)
-                            Text(option.rawValue).font(.callout)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 14)
-                        .background(option.color.opacity(theme == option ? 0.12 : 0.04),
-                                    in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(theme == option ? option.color : .primary.opacity(0.09),
-                                          lineWidth: theme == option ? 2 : 1))
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            BackToChat(action: back)
+                .foregroundStyle(Color.readableSecondary)
+            Text("Settings").font(.system(size: 22, weight: .semibold))
+                .padding(.leading, 10).padding(.top, 24).padding(.bottom, 12)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Pane.allCases, id: \.self) { item in
+                Button { pane = item } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.symbol).frame(width: 18)
+                        Text(item.rawValue)
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(theme == option ? .isSelected : [])
+                    .font(.system(size: 14, weight: item == pane ? .medium : .regular))
+                    .padding(.horizontal, 12).frame(height: 36)
+                    .background(Color.primary.opacity(item == pane ? 0.09 : 0),
+                                in: RoundedRectangle(cornerRadius: 9))
                 }
+                .buttonStyle(WorkspaceButtonStyle())
+                .accessibilityAddTraits(item == pane ? .isSelected : [])
             }
             Spacer()
+            HStack(spacing: 10) {
+                ChipmunkMark(size: 32)
+                Text("Chipmunk").font(.headline)
+            }
+            .padding(10)
         }
-        .padding(.vertical, 22)
+        .disabled(model.resetting || model.changingProvider)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 12)
+        .frame(width: 206)
+        .background(.regularMaterial, ignoresSafeAreaEdges: .vertical)
+    }
+}
+
+private struct AppearanceSettings: View {
+    @Binding var appearance: WorkspaceAppearance
+    @Binding var theme: WorkspaceTheme
+    @Binding var automatic: Bool
+    @Binding var manual: WorkspaceLogo
+    let compact: Bool
+    @Environment(\.workspaceLogo) private var activeLogo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 12 : 20) {
+            HStack(spacing: 10) {
+                ForEach(WorkspaceAppearance.allCases, id: \.self) { mode in
+                    choice(mode.rawValue, selected: appearance == mode, select: { appearance = mode }) {
+                        VStack(spacing: 9) {
+                            ModePreview(mode: mode).frame(height: compact ? 46 : 64)
+                            Text(mode.rawValue).font(.system(size: 13, weight: .medium))
+                        }
+                        .padding(10)
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Accent theme").font(.headline)
+                HStack(spacing: 10) {
+                    ForEach(WorkspaceTheme.allCases, id: \.self) { option in
+                        choice(option.rawValue, selected: theme == option, select: { theme = option }) {
+                            HStack(spacing: 7) {
+                                Circle().fill(option.color).frame(width: 13, height: 13)
+                                Text(option.rawValue).lineLimit(1)
+                            }
+                            .frame(height: 38)
+                        }
+                    }
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("App logo").font(.headline)
+                        Text(automatic ? "Showing \(activeLogo.name) · Pick a logo to turn off auto-switching."
+                                       : "Used in Chipmunk and the Dock.")
+                            .font(.callout).foregroundStyle(Color.readableSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 14)
+                    Toggle("Auto-switch for holidays", isOn: $automatic)
+                        .toggleStyle(.switch)
+                        .help("Automatically switch logos on holidays using your Mac’s local date.")
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach(WorkspaceLogo.allCases, id: \.self) { logo in
+                        choice(logo.name, selected: activeLogo == logo, select: {
+                            manual = logo
+                            automatic = false
+                        }) {
+                            VStack(spacing: compact ? 6 : 9) {
+                                ChipmunkMark(size: compact ? 46 : 56, logo: logo)
+                                Text(logo.name).lineLimit(1).minimumScaleFactor(0.85)
+                            }
+                            .padding(.vertical, compact ? 9 : 14)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, compact ? 2 : 12)
+    }
+
+    private func choice<Content: View>(_ name: String, selected: Bool, select: @escaping () -> Void,
+                                        @ViewBuilder label: () -> Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Button(action: select) {
+            label()
+                .frame(maxWidth: .infinity)
+                .background(selected ? theme.color.opacity(0.07) : Color.primary.opacity(0.022), in: shape)
+                .overlay(shape.strokeBorder(selected ? theme.color : Color.primary.opacity(0.11),
+                                            lineWidth: selected ? 1.8 : 1))
+        }
+        .buttonStyle(WorkspaceButtonStyle(radius: 12))
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Small live previews use the current accent without changing the window.
+private struct ModePreview: View {
+    let mode: WorkspaceAppearance
+    @Environment(\.workspaceTheme) private var theme
+
+    var body: some View {
+        ZStack {
+            preview(dark: mode == .dark)
+            if mode == .system {
+                preview(dark: true)
+                    .mask(HStack(spacing: 0) { Color.clear; Color.black })
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12)))
+        .accessibilityHidden(true)
+    }
+
+    private func preview(dark: Bool) -> some View {
+        HStack(spacing: 0) {
+            Color.primary.opacity(0.07).frame(width: 28)
+            VStack(alignment: .leading, spacing: 6) {
+                Capsule().fill(theme.color).frame(width: 42, height: 9)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Capsule().fill(Color.primary.opacity(0.3)).frame(height: 4)
+                Capsule().fill(Color.primary.opacity(0.18)).frame(width: 48, height: 4)
+            }
+            .padding(.horizontal, 12)
+        }
+        .background(dark ? Color(white: 0.14) : .white)
+        .environment(\.colorScheme, dark ? .dark : .light)
     }
 }
 

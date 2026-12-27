@@ -302,6 +302,8 @@ struct LocalAPISettingsTests {
         #expect(reopened.credentialIssue == nil)
         prefs.set("Dark", forKey: "appearance")
         prefs.set("Cursor", forKey: "accentTheme")
+        prefs.set(WorkspaceLogo.halloween.rawValue, forKey: WorkspaceLogo.manualKey)
+        prefs.set(true, forKey: WorkspaceLogo.automaticKey)
         prefs.set("keep", forKey: "unrelated")
         reopened.draftPrompt = "Draft"
         try await reopened.fullReset()
