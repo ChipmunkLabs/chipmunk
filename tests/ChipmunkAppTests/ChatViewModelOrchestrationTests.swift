@@ -2346,6 +2346,52 @@ struct ChatViewModelOrchestrationTests {
         #expect(viewModel.statusMessage == "done")
     }
 
+    @Test func successfulRetryUpdatesOfflineConnectionStatus() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: "", transportFailure: true),
+            ScriptedResponse(body: SSE.complete(["recovered answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        viewModel.connection = .unavailable
+
+        viewModel.send("question")
+        try await waitUntil("failed reply saved") {
+            !viewModel.isStreaming && viewModel.current?.messages.last?.state == .failed
+        }
+        #expect(viewModel.connection == .unavailable)
+
+        viewModel.retryLastReply()
+        try await waitUntil("retry completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(viewModel.connection == .connected(model: "stub-model"))
+        #expect(viewModel.current?.messages.last?.content == "recovered answer")
+    }
+
+    @Test func olderStreamCompletionDoesNotOverrideNewerDiscoveryFailure() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["answer"]), stall: true),
+            ScriptedResponse(body: "", transportFailure: true),
+            ScriptedResponse(status: 503, body: "{}"),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        viewModel.connection = .unavailable
+        viewModel.send("question")
+        try await waitUntil("stream started") { viewModel.draftReply == "answer" }
+
+        await viewModel.refreshConnection()
+        #expect(viewModel.connection == .unavailable)
+        #expect(viewModel.errorNotice?.action == .retryConnection)
+        ChatStubURLProtocol.release(id: fx.id)
+        try await waitUntil("stream completes") {
+            !viewModel.isStreaming && viewModel.current?.messages.last?.state == .complete
+        }
+        #expect(viewModel.connection == .unavailable)
+        #expect(viewModel.errorNotice?.action == .retryConnection)
+    }
+
     @Test func modelFailureNoticesMapNotFoundServerAndTransportErrors() async throws {
         let fx = OrchestrationFixture(responses: [
             ScriptedResponse(
