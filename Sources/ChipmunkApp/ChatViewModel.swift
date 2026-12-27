@@ -1319,6 +1319,7 @@ final class ChatViewModel: ObservableObject {
     ) async {
         var saveFailed = false
         let draftID = UUID()
+        let initialDiscoveryEpoch = discoveryEpoch
         do {
             await startStreamingDraft(
                 sessionID: session.id, token: token, draftID: draftID
@@ -1355,6 +1356,9 @@ final class ChatViewModel: ObservableObject {
                     )
                 }
             } else {
+                if connection == .unavailable && discoveryEpoch == initialDiscoveryEpoch {
+                    connection = .connected(model: model)
+                }
                 saveFailed = !(await persistAssistantReply(
                     to: session, content: finalText, state: .complete,
                     token: token, draftID: draftID, lease: lease
