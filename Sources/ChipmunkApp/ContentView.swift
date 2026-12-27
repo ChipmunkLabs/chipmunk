@@ -2,16 +2,21 @@ import SwiftUI
 import AppKit
 import ChipmunkCore
 
-struct ContentView: View {
+struct ContentView<Destination: View>: View {
     @ObservedObject var viewModel: ChatViewModel
-    let openSettings: () -> Void
+    let page: WorkspacePage
+    let open: (WorkspacePage) -> Void
+    let newChat: (UUID?) -> Void
+    @ViewBuilder let destination: () -> Destination
+    private var active: Bool { page == .chat }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sidebarVisible = true
-    @State private var sidebarWidth: CGFloat = 245
+    private var showsSidebar: Bool { sidebarVisible && page != .settings }
+    @State private var sidebarWidth: CGFloat = 258
     @GestureState private var resizeOffset: CGFloat = 0
     private let topInset: CGFloat = 5
 
-    private var currentSidebarWidth: CGFloat { min(300, max(205, sidebarWidth + resizeOffset)) }
+    private var currentSidebarWidth: CGFloat { min(350, max(215, sidebarWidth + resizeOffset)) }
 
     /// Set once when the first session appears so the composer is immediately
     /// ready for keyboard input without stealing focus on later sidebar moves.
@@ -30,8 +35,10 @@ struct ContentView: View {
             // One stationary control survives both sides of the split-view
             // transition. The window safe area already clears the traffic lights.
             .overlay(alignment: .topLeading) {
-                sidebarToggleButton(help: sidebarVisible ? "Hide sidebar" : "Show sidebar")
-                    .padding(.leading, 12).padding(.top, topInset)
+                if page != .settings {
+                    sidebarToggleButton(help: sidebarVisible ? "Hide sidebar" : "Show sidebar")
+                        .padding(.leading, 12).padding(.top, topInset)
+                }
             }
     }
 
@@ -43,13 +50,27 @@ struct ContentView: View {
                 .frame(width: currentSidebarWidth)
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .trailing) { resizeHandle }
-                .frame(width: sidebarVisible ? currentSidebarWidth : 0, alignment: .leading)
+                .frame(width: showsSidebar ? currentSidebarWidth : 0, alignment: .leading)
                 .clipped()
                 .background(.regularMaterial, ignoresSafeAreaEdges: .vertical)
-                .allowsHitTesting(sidebarVisible)
-                .accessibilityHidden(!sidebarVisible)
-                .disabled(!sidebarVisible)
-            detail
+                .allowsHitTesting(showsSidebar)
+                .accessibilityHidden(!showsSidebar)
+                .disabled(!showsSidebar || viewModel.changingProvider)
+            // Keep the chat mounted to preserve its draft and scroll position.
+            ZStack {
+                detail
+                    .id(viewModel.resetEpoch)
+                    .opacity(active ? 1 : 0)
+                    .disabled(!active)
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+                if !active {
+                    destination()
+                        .id(page)
+                        .padding(.top, !sidebarVisible && page != .settings ? 44 : 0)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // Keep the layout from squeezing the header and composer
         // into a cramped, unreadable layout in a tiny window.
@@ -76,8 +97,12 @@ struct ContentView: View {
         .onAppear {
             if viewModel.current == nil { composerFocused = true }
         }
+        .onChange(of: active) { visible in
+            if !visible { composerFocused = false }
+            else if !viewModel.isStreaming { composerFocused = true }
+        }
         .onChange(of: viewModel.current?.id) { newValue in
-            if !didInitialFocus, newValue != nil {
+            if active, !didInitialFocus, newValue != nil {
                 didInitialFocus = true
                 DispatchQueue.main.async {
                     composerFocused = true
@@ -87,6 +112,7 @@ struct ContentView: View {
         .onChange(of: viewModel.composerFocusRequest) { _ in
             // New Session and Send request focus explicitly; switching
             // sessions from the sidebar does not steal keyboard focus.
+            guard active else { return }
             if viewModel.isStreaming {
                 // The composer is disabled while a reply streams; focus it
                 // when generation finishes instead of dropping the request.
@@ -99,7 +125,7 @@ struct ContentView: View {
             }
         }
         .onChange(of: viewModel.isStreaming) { streaming in
-            guard !streaming, focusComposerAfterStreaming else { return }
+            guard active, !streaming, focusComposerAfterStreaming else { return }
             focusComposerAfterStreaming = false
             DispatchQueue.main.async {
                 composerFocused = true
@@ -115,44 +141,27 @@ struct ContentView: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .updating($resizeOffset) { drag, offset, _ in offset = drag.translation.width }
-                .onEnded { drag in sidebarWidth = min(300, max(205, sidebarWidth + drag.translation.width)) })
+                .onEnded { drag in sidebarWidth = min(350, max(215, sidebarWidth + drag.translation.width)) })
             .onHover { inside in
                 if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
             }
             .accessibilityLabel("Sidebar width")
             .accessibilityValue("\(Int(currentSidebarWidth)) points")
             .accessibilityAdjustableAction { direction in
-                sidebarWidth = min(300, max(205, sidebarWidth + (direction == .increment ? 10 : -10)))
+                sidebarWidth = min(350, max(215, sidebarWidth + (direction == .increment ? 10 : -10)))
             }
     }
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Color.clear.frame(width: 32, height: 36).allowsHitTesting(false)
-                Button {
-                    Task { await viewModel.newSession() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.pencil")
-                        Text("New chat").fontWeight(.medium)
-                        Spacer(minLength: 0)
-                        Text("⌘N").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 10).frame(height: 36)
-                    .background(GlassSurface(radius: 13))
-                }
-                .buttonStyle(WorkspaceButtonStyle(radius: 13))
-                .disabled(viewModel.isStreaming)
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
-            ChatSidebar(model: viewModel)
+            ChatSidebar(model: viewModel, page: page, open: open, newChat: newChat)
+                .id(viewModel.resetEpoch)
             Divider().padding(.horizontal, 14)
             HStack(spacing: 4) {
                 connectionFooter
-                Button(action: openSettings) {
+                Button { open(.settings) } label: {
                     Image(systemName: "gearshape").frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(page == .settings ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(WorkspaceButtonStyle())
                 .help("Settings (⌘,)").accessibilityLabel("Settings")
@@ -176,7 +185,7 @@ struct ContentView: View {
             if welcome {
                 Spacer(minLength: 0)
                 HStack(spacing: 12) {
-                    ChipmunkMark().frame(width: 49, height: 49)
+                    ChipmunkMark(size: 56)
                     Text("What can I help with?")
                         .font(.system(size: 35, weight: .medium, design: .serif))
                         .lineLimit(1).minimumScaleFactor(0.7)
@@ -465,7 +474,7 @@ private struct MessageRow: View {
         case .assistant:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    ChipmunkMark().frame(width: 21, height: 21)
+                    ChipmunkMark(size: 22)
                     Text("Chipmunk")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.readableSecondary)
@@ -700,8 +709,8 @@ private struct StreamingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                ChipmunkMark().frame(width: 21, height: 21)
-                    Text("Chipmunk")
+                ChipmunkMark(size: 22)
+                Text("Chipmunk")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.readableSecondary)
                 MessageStateBadge(state: .streaming)

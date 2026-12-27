@@ -41,12 +41,9 @@ cp -R "$PRODUCTS_DIR/SwiftMath_SwiftMath.bundle" "$APP/Contents/Resources/"
 cp -R "$PRODUCTS_DIR/Chipmunk_ChipmunkApp.bundle" "$APP/Contents/Resources/"
 ICONSET=".build/out/Chipmunk.iconset"
 mkdir -p "$ICONSET"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" Sources/ChipmunkApp/Resources/Chipmunk.png \
-        --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-    sips -z "$((size * 2))" "$((size * 2))" Sources/ChipmunkApp/Resources/Chipmunk.png \
-        --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
-done
+xcrun swiftc Sources/ChipmunkApp/AppIconRenderer.swift Tools/MakeAppIcon.swift \
+    -o .build/out/MakeAppIcon
+.build/out/MakeAppIcon Sources/ChipmunkApp/Resources/Chipmunk.png "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Chipmunk.icns"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'

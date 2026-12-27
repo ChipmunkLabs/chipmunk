@@ -308,7 +308,7 @@ private final class ParsedMarkdownBox {
     }
 }
 
-private enum MarkdownParseCache {
+enum MarkdownParseCache {
     private static let cache: NSCache<NSString, ParsedMarkdownBox> = {
         let cache = NSCache<NSString, ParsedMarkdownBox>()
         cache.countLimit = 128

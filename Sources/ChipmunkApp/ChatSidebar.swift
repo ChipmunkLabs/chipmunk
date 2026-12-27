@@ -3,6 +3,12 @@ import ChipmunkCore
 
 struct ChatSidebar: View {
     @ObservedObject var model: ChatViewModel
+    let page: WorkspacePage
+    let open: (WorkspacePage) -> Void
+    let newChat: (UUID?) -> Void
+    @State private var moreExpanded = false
+    @State private var searching = false
+    @FocusState private var searchFocused: Bool
     @Environment(\.workspaceTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @State private var query = ""
@@ -20,17 +26,9 @@ struct ChatSidebar: View {
 
     var body: some View {
         let groups = model.projects.sections(model.sessions, matching: query)
-        VStack(spacing: 6) {
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass")
-                TextField("Search chats", text: $query).textFieldStyle(.plain)
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).accessibilityLabel("Clear search")
-                }
-            }
-            .foregroundStyle(Color.readableSecondary)
-            .padding(.horizontal, 24).frame(height: 32)
+        VStack(spacing: 0) {
+            header
+            navigation
 
             // Sidebar-style Section headers add a second disclosure arrow on hover.
             List(selection: selection) {
@@ -40,7 +38,7 @@ struct ChatSidebar: View {
                         Image(systemName: "plus").foregroundStyle(Color.readableSecondary).frame(width: 22, height: 22)
                     }.buttonStyle(.plain).accessibilityLabel("New project")
                 }
-                if projectsOpen {
+                if projectsOpen || !query.isEmpty {
                     if model.projects.folders.isEmpty {
                         Button { creating = true } label: {
                             Label("New project", systemImage: "folder.badge.plus").foregroundStyle(sidebarInk)
@@ -58,7 +56,7 @@ struct ChatSidebar: View {
                     }
                 }
                 sectionToggle("Recents", open: $recentsOpen)
-                if recentsOpen {
+                if recentsOpen || !query.isEmpty {
                     ForEach(groups[nil] ?? []) { chat in chatRow(chat, indent: 0) }
                     if groups[nil] == nil {
                         Text(query.isEmpty ? "No chats yet" : "No matching chats")
@@ -75,7 +73,7 @@ struct ChatSidebar: View {
             .onChange(of: model.projects) { projects in
                 if let project = projects.project(for: model.current?.id) { collapsed.remove(project.id) }
             }
-            .onChange(of: model.composerFocusRequest) { _ in query = "" }
+            .onChange(of: model.composerFocusRequest) { _ in endSearch() }
         }
         .sheet(isPresented: $creating) { ProjectEditor(model: model) }
         .sheet(item: $editing) { project in ProjectEditor(model: model, project: project) }
@@ -88,6 +86,100 @@ struct ChatSidebar: View {
         }
     }
 
+    private var navigation: some View {
+        VStack(spacing: 1) {
+            sidebarAction("New chat", icon: "square.and.pencil", shortcut: "⌘N") { newChat(nil) }
+                .disabled(model.isStreaming)
+            ForEach([WorkspacePage.chip, .artifacts, .plugins, .review], id: \.self) { item in
+                Button { open(item) } label: {
+                    HStack(spacing: 10) {
+                        item.icon.frame(width: 18).accessibilityHidden(true)
+                        Text(item.rawValue)
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.horizontal, 10).frame(height: 32)
+                    .background(Color.primary.opacity(page == item ? 0.10 : 0),
+                                in: RoundedRectangle(cornerRadius: 8))
+                }
+                .accessibilityAddTraits(page == item ? .isSelected : [])
+            }
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { moreExpanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "circle.grid.2x2").frame(width: 18)
+                    Text("More")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(moreExpanded ? 90 : 0))
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+            }
+            .accessibilityValue(moreExpanded ? "Expanded" : "Collapsed")
+            if moreExpanded {
+                sidebarAction("Schedule", icon: "calendar") { open(.schedule) }
+                    .background(Color.primary.opacity(page == .schedule ? 0.10 : 0),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityAddTraits(page == .schedule ? .isSelected : [])
+                    .padding(.leading, 16)
+                    .transition(.opacity)
+            }
+        }
+        .buttonStyle(WorkspaceButtonStyle(radius: 8))
+        .font(.system(size: 14))
+        .foregroundStyle(sidebarInk)
+        .padding(.horizontal, 9).padding(.top, 6).padding(.bottom, 8)
+    }
+
+    private func sidebarAction(_ title: String, icon: String, shortcut: String? = nil,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).frame(width: 18)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 2)
+                if let shortcut { Text(shortcut).font(.caption).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            // The stationary sidebar toggle stays in ContentView when folded.
+            Color.clear.frame(width: 34, height: 36).allowsHitTesting(false)
+            if searching {
+                TextField("Search chats", text: $query)
+                    .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                    .onAppear { searchFocused = true }
+                    .onExitCommand { endSearch() }
+            } else {
+                Text("Chipmunk").font(.system(size: 17, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            Button {
+                if searching { endSearch() }
+                else { searching = true }
+            } label: {
+                Image(systemName: searching ? "xmark" : "magnifyingglass")
+                    .frame(width: 30, height: 30)
+            }
+            .buttonStyle(WorkspaceButtonStyle())
+            .accessibilityLabel(searching ? "Close search" : "Search chats")
+            .help(searching ? "Close search" : "Search chats (⌘F)")
+            .keyboardShortcut("f", modifiers: .command)
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func endSearch() {
+        query = ""
+        searching = false
+    }
+
     private func sectionToggle(_ title: String, open: Binding<Bool>) -> some View {
         Button {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
@@ -95,11 +187,11 @@ struct ChatSidebar: View {
             }
         } label: {
             HStack(spacing: 6) {
+                Text(title).font(.system(size: 12, weight: .medium))
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(open.wrappedValue ? 90 : 0))
                     .accessibilityHidden(true)
-                Text(title).font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 0)
             }
             .frame(height: 24)
@@ -113,8 +205,10 @@ struct ChatSidebar: View {
     }
 
     private var selection: Binding<String?> {
-        Binding(get: { model.current?.id }, set: { id in
-            guard let id, id != model.current?.id, !model.isStreaming else { return }
+        Binding(get: { page == .chat ? model.current?.id : nil }, set: { id in
+            guard let id, id == model.current?.id || !model.isStreaming else { return }
+            if page != .chat { open(.chat) }
+            guard id != model.current?.id else { return }
             Task { await model.openSession(id: id) }
         })
     }
@@ -135,7 +229,7 @@ struct ChatSidebar: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             Button {
-                Task { await model.newSession(in: folder.id) }
+                newChat(folder.id)
             } label: {
                 Image(systemName: "plus").foregroundStyle(Color.readableSecondary).frame(width: 23, height: 23)
             }
@@ -150,28 +244,39 @@ struct ChatSidebar: View {
     }
 
     private func chatRow(_ chat: SessionSummary, indent: CGFloat) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "bubble.left").font(.callout).accessibilityHidden(true)
+        let selected = page == .chat && model.current?.id == chat.id
+        return HStack(spacing: 4) {
             Text(chat.displayTitle).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if selected {
+                Menu { chatActions(chat) } label: {
+                    Image(systemName: "ellipsis").frame(width: 18)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .tint(Color.readableSecondary)
+                .accessibilityLabel("Chat options")
+            }
         }
         .padding(.leading, indent)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 25)
         .contentShape(Rectangle())
-        .foregroundStyle(model.current?.id == chat.id ? Color.white : sidebarInk)
-        .listRowBackground(RoundedRectangle(cornerRadius: 9).fill(
-            model.current?.id == chat.id ? theme.selection : .clear
-        ))
+        .foregroundStyle(sidebarInk)
+        .listRowBackground(RoundedRectangle(cornerRadius: 8)
+            .fill(selected ? Color(white: scheme == .dark ? 0.27 : 0.86) : .clear)
+            .padding(.horizontal, 8))
         .tag(chat.id)
         .help("\(chat.displayTitle)\n\(chat.messageCount) messages · \(chat.model ?? "No model")")
-        .contextMenu {
-            Button("Rename…") { model.requestRename(id: chat.id) }.disabled(model.isStreaming)
-            Menu("Move to project") {
-                ProjectChoices(model: model, chatID: chat.id)
-            }
-            Divider()
-            Button("Delete…", role: .destructive) { model.requestDelete(id: chat.id) }
-                .disabled(model.isStreaming)
+        .contextMenu { chatActions(chat) }
+    }
+
+    @ViewBuilder private func chatActions(_ chat: SessionSummary) -> some View {
+        Button("Rename…") { model.requestRename(id: chat.id) }.disabled(model.isStreaming)
+        Menu("Move to project") {
+            ProjectChoices(model: model, chatID: chat.id)
         }
+        Divider()
+        Button("Delete…", role: .destructive) { model.requestDelete(id: chat.id) }
+            .disabled(model.isStreaming)
     }
 }
 

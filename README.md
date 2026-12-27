@@ -42,9 +42,18 @@ unsupported schema are refused and left unchanged. If listing sessions
 fails, the app keeps the existing sidebar and reports the error in its
 status message instead of replacing the list with an empty one.
 
+### Workspace
+
+The sidebar stays visible outside Settings. Use the magnifying glass
+or ⌘F to search chats. Expand **More** for **Schedule**. The project
+header has a plus button for new projects, and the gear opens Settings.
+**Artifacts** collects code blocks from completed replies in the current
+conversation. Chip, Plugins, Schedule and Code Review are placeholders.
+
 ### Settings
 
-Click the gear or press ⌘, to open Settings inside the chat window.
+Click the gear or press ⌘, to open Settings across the entire window. Use
+**Back to chat** or Escape to return to your conversation.
 Choose **Local API** and enter a
 base URL such as `http://localhost:1234/v1` and click **Save and connect**.
 A bare origin uses `/v1`. An explicit base path is used as entered.
@@ -73,7 +82,20 @@ Sending in an existing chat includes conversation context in the request to
 the selected server. Suggestions fill an editable draft without sending.
 
 **Appearance** controls System, Light or Dark mode and the accent theme.
-**Reset → Full Reset** requires typing `RESET` and confirming. This deletes
+Pick the original logo or one of seven holiday designs. The logo changes
+throughout the app and in the Dock. Chip keeps the monochrome original.
+Chipmunk also updates the Finder icon where the app is writable and has
+no other custom icon.
+
+**Auto-switch for holidays** follows the Mac’s local date. It uses
+December 20–26, December 31–January 2, October 28–31, Easter Sunday,
+the first three days of the Chinese lunar year and of Shawwal (Umm al-Qura),
+and [Diwali dates](https://www.drikpanchang.com/festivals/lakshmipuja/festivals-lakshmipuja-timings.html)
+through 2048. Local observances may differ. Outside these dates the original
+logo appears. Turning the switch off restores the previous manual choice.
+Picking a logo turns off automatic changes.
+
+**Data & reset → Full Reset** requires typing `RESET` and confirming. This deletes
 local chats, drafts, project groupings, saved API credentials and preferences.
 Project files and separate backups are preserved.
 

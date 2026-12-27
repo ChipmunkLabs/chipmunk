@@ -93,24 +93,3 @@ struct WorkspaceButtonStyle: ButtonStyle {
         }
     }
 }
-
-/// Use the supplied full-color artwork at every size, independent of theme.
-struct ChipmunkMark: View {
-    private static let artwork = Bundle.module.url(forResource: "Chipmunk", withExtension: "png")
-        .flatMap { NSImage(contentsOf: $0) }
-
-    var body: some View {
-        GeometryReader { bounds in
-            if let artwork = Self.artwork {
-                Image(nsImage: artwork)
-                    .renderingMode(.original)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: bounds.size.width * 0.235, style: .continuous))
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
-    }
-}
