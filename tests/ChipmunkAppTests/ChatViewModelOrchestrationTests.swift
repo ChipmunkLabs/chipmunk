@@ -324,6 +324,22 @@ private actor GatedSessionStore: SessionStoring {
         try await pauseIfNeeded("rename", after: true)
         return result
     }
+
+    func saveStreamingDraft(
+        sessionID: String, messageID: UUID, content: String
+    ) async throws {
+        try await base.saveStreamingDraft(
+            sessionID: sessionID, messageID: messageID, content: content
+        )
+    }
+
+    func discardStreamingDraft(sessionID: String, messageID: UUID) async {
+        await base.discardStreamingDraft(sessionID: sessionID, messageID: messageID)
+    }
+
+    func recoverStreamingDrafts() async {
+        await base.recoverStreamingDrafts()
+    }
 }
 
 /// Lock-protected queue of scripted responses and recorded request bodies.
@@ -2468,5 +2484,97 @@ struct ChatViewModelOrchestrationTests {
         #expect(storedSecond.model == "model-two")
         #expect(storedSecond.messages.map(\.content) == ["question two", "partial two"])
         #expect(storedSecond.messages.last?.state == .interrupted)
+    }
+
+    /// A streaming reply is checkpointed while it is in flight. Simulating an
+    /// abrupt exit before the final save: a fresh view model recovers the
+    /// partial text as an interrupted assistant message with Retry available,
+    /// and retrying generates and saves a new complete reply.
+    @Test func abruptExitMidStreamRecoversPartialReplyAndAllowsRetry() async throws {
+        let partial = "partial from interrupted stream"
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.stalledPartial(partial), stall: true),
+            ScriptedResponse(body: "{\"default_model\":\"stub-model\"}"),
+            ScriptedResponse(body: "{\"data\":[{\"id\":\"stub-model\"}]}"),
+            ScriptedResponse(body: SSE.complete(["recovered answer"])),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        #expect(viewModel.send("question"))
+        try await waitUntil("partial draft checkpointed") {
+            viewModel.isStreaming && viewModel.draftReply == partial
+        }
+        let draftsDir = fx.directory.appendingPathComponent(".streaming-drafts", isDirectory: true)
+        let journalNames = (try? FileManager.default.contentsOfDirectory(atPath: draftsDir.path)) ?? []
+        #expect(journalNames.filter { $0.hasSuffix(".json") }.count == 1)
+
+        // Fresh store/view model simulates relaunching after the app exited
+        // while the stream was still in flight (no stop()/save ran first).
+        let relaunched = fx.relaunchedViewModel()
+        await relaunched.loadAll()
+        #expect(relaunched.current?.messages.count == 2)
+        #expect(relaunched.current?.messages.map(\.role) == [.user, .assistant])
+        #expect(relaunched.current?.messages.map(\.content) == ["question", partial])
+        #expect(relaunched.current?.messages.map(\.state) == [.complete, .interrupted])
+        #expect(relaunched.canRetryLastReply)
+        let remainingJournals = (try? FileManager.default.contentsOfDirectory(atPath: draftsDir.path)) ?? []
+        #expect(remainingJournals.filter { $0.hasSuffix(".json") }.isEmpty)
+
+        relaunched.retryLastReply()
+        try await waitUntil("retry completes after recovery") {
+            !relaunched.isStreaming
+                && relaunched.current?.messages.count == 3
+                && relaunched.current?.messages.last?.state == .complete
+        }
+        #expect(relaunched.current?.messages.map(\.content) == [
+            "question", partial, "recovered answer",
+        ])
+        #expect(relaunched.errorNotice == nil)
+        #expect(relaunched.statusMessage == "done")
+
+        // Let the simulated pre-crash stream tear down before cleanup removes
+        // its directory.
+        viewModel.stop()
+        _ = try? await waitUntil("original stream torn down", timeout: .seconds(2)) {
+            !viewModel.isStreaming
+        }
+    }
+
+    /// Normal completion and Stop both remove the streaming journal, so a
+    /// later launch has nothing stale to recover.
+    @Test func completedAndStoppedRepliesDiscardStreamingJournal() async throws {
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.complete(["finished answer"])),
+            ScriptedResponse(body: SSE.stalledPartial("partial stopped"), stall: true),
+        ])
+        defer { fx.cleanup() }
+        let viewModel = fx.viewModel
+        let draftsDir = fx.directory.appendingPathComponent(".streaming-drafts", isDirectory: true)
+        func journalCount() -> Int {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: draftsDir.path)) ?? []
+            return names.filter { $0.hasSuffix(".json") }.count
+        }
+
+        #expect(viewModel.send("question one"))
+        try await waitUntil("first reply completes") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .complete
+                && viewModel.current?.messages.last?.content == "finished answer"
+        }
+        #expect(journalCount() == 0)
+
+        #expect(viewModel.send("question two"))
+        try await waitUntil("second reply checkpointed") {
+            viewModel.isStreaming && viewModel.draftReply == "partial stopped"
+        }
+        #expect(journalCount() == 1)
+        viewModel.stop()
+        try await waitUntil("stopped reply saved") {
+            !viewModel.isStreaming
+                && viewModel.current?.messages.last?.state == .interrupted
+                && viewModel.current?.messages.last?.content == "partial stopped"
+        }
+        #expect(journalCount() == 0)
+        #expect(viewModel.statusMessage == "stopped")
     }
 }

@@ -148,6 +148,18 @@ final class ChatViewModel: ObservableObject {
     /// restored text so the prompt is not duplicated in the transcript and
     /// composer.
     private var restoredDraftPrompt: (token: Int, text: String)?
+    /// A streaming reply is checkpointed to a durable journal so abrupt app
+    /// exit cannot lose the partial answer. The same message ID is reused
+    /// for the final saved message, which makes recovery idempotent.
+    private struct ActiveStreamingDraft {
+        let token: Int
+        let sessionID: String
+        let messageID: UUID
+        var lastCheckpointAt: Date?
+        var lastAttemptedContent: String
+        var lastSavedContent: String
+    }
+    private var activeStreamingDraft: ActiveStreamingDraft?
 
     init(
         store: any SessionStoring = SessionStore(directory: SessionStore.defaultDirectory),
@@ -178,6 +190,7 @@ final class ChatViewModel: ObservableObject {
 
     func loadAll() async {
         let epoch = sessionEpoch
+        await store.recoverStreamingDrafts()
         await refreshConnection()
         await refreshSessions()
         // If the user already started a navigation or generation while the
@@ -664,7 +677,12 @@ final class ChatViewModel: ObservableObject {
             }
             clearErrorNotice(preserving: .retryConnection)
             if current?.id == id { current = nil }
-            pendingUnsavedReplies[id] = nil
+            if let pendingID = pendingUnsavedReplies[id]?.message.id {
+                pendingUnsavedReplies[id] = nil
+                Task { [store] in
+                    await store.discardStreamingDraft(sessionID: id, messageID: pendingID)
+                }
+            }
             projects.move(id, to: nil)
             sessions.removeAll { $0.id == id }
             let epoch = sessionEpoch
@@ -704,6 +722,9 @@ final class ChatViewModel: ObservableObject {
     /// claim so the next send or retry can start.
     private func finishGeneration(token: Int) {
         guard activeGeneration == token else { return }
+        if activeStreamingDraft?.token == token {
+            activeStreamingDraft = nil
+        }
         activeGeneration = nil
         activeWriteLease = nil
         generationPhase = .idle
@@ -785,6 +806,9 @@ final class ChatViewModel: ObservableObject {
     private func clearPendingReply(for sessionID: String, ifMatching id: UUID) {
         if pendingUnsavedReplies[sessionID]?.message.id == id {
             pendingUnsavedReplies[sessionID] = nil
+            Task { [store] in
+                await store.discardStreamingDraft(sessionID: sessionID, messageID: id)
+            }
         }
     }
 
@@ -1164,9 +1188,10 @@ final class ChatViewModel: ObservableObject {
     /// of silently dropping the generated answer.
     private func saveAssistantMessage(
         to session: Session, content: String, state: MessageState,
-        lease: SessionWriteLease
+        messageID: UUID = UUID(), lease: SessionWriteLease
     ) async -> Bool {
         let message = ChatMessage(
+            id: messageID,
             position: session.nextEvent,
             role: .assistant,
             content: content,
@@ -1193,12 +1218,110 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    private func startStreamingDraft(
+        sessionID: String, token: Int, draftID: UUID
+    ) async {
+        activeStreamingDraft = ActiveStreamingDraft(
+            token: token,
+            sessionID: sessionID,
+            messageID: draftID,
+            lastCheckpointAt: nil,
+            lastAttemptedContent: "",
+            lastSavedContent: ""
+        )
+        do {
+            try await store.saveStreamingDraft(
+                sessionID: sessionID, messageID: draftID, content: ""
+            )
+            if activeStreamingDraft?.messageID == draftID {
+                activeStreamingDraft?.lastCheckpointAt = Date()
+            }
+        } catch {
+            reportError(title: "Couldn't save reply checkpoint", message: "The reply may be lost if the app closes before it finishes. Copy it if needed.", detail: error.localizedDescription, status: "Reply checkpoint could not be saved.")
+        }
+    }
+
+    private func receiveStreamingToken(
+        _ delta: String, generationToken: Int, draftID: UUID
+    ) async {
+        guard var draft = activeStreamingDraft,
+              draft.token == generationToken,
+              draft.messageID == draftID else { return }
+        let next = draftReply + delta
+        let now = Date()
+        if next != draft.lastAttemptedContent {
+            draft.lastCheckpointAt = now
+            draft.lastAttemptedContent = next
+            activeStreamingDraft = draft
+            // Persist the checkpoint before exposing this token in the UI so
+            // an abrupt kill cannot leave the visible draft ahead of the journal.
+            do {
+                try await store.saveStreamingDraft(
+                    sessionID: draft.sessionID,
+                    messageID: draftID,
+                    content: next
+                )
+                if activeStreamingDraft?.messageID == draftID {
+                    activeStreamingDraft?.lastSavedContent = next
+                }
+            } catch {
+                reportError(title: "Couldn't save reply checkpoint", message: "The reply may be lost if the app closes before it finishes. Copy it if needed.", detail: error.localizedDescription, status: "Reply checkpoint could not be saved.")
+            }
+        }
+        guard activeStreamingDraft?.messageID == draftID else { return }
+        draftReply = next
+    }
+
+    private func flushStreamingDraft(
+        content: String, token: Int, draftID: UUID
+    ) async {
+        guard var draft = activeStreamingDraft,
+              draft.token == token,
+              draft.messageID == draftID,
+              content != draft.lastSavedContent else { return }
+        let now = Date()
+        draft.lastCheckpointAt = now
+        draft.lastAttemptedContent = content
+        activeStreamingDraft = draft
+        do {
+            try await store.saveStreamingDraft(
+                sessionID: draft.sessionID, messageID: draftID, content: content
+            )
+            if activeStreamingDraft?.messageID == draftID {
+                activeStreamingDraft?.lastSavedContent = content
+            }
+        } catch {
+            // The final session save is attempted next.
+        }
+    }
+
+    private func persistAssistantReply(
+        to session: Session, content: String, state: MessageState,
+        token: Int, draftID: UUID, lease: SessionWriteLease
+    ) async -> Bool {
+        await flushStreamingDraft(content: content, token: token, draftID: draftID)
+        let saved = await saveAssistantMessage(
+            to: session, content: content, state: state,
+            messageID: draftID, lease: lease
+        )
+        if saved {
+            await store.discardStreamingDraft(
+                sessionID: session.id, messageID: draftID
+            )
+        }
+        return saved
+    }
+
     private func streamReply(
         session: Session, model: String, context: [ChatMessage], token: Int,
         lease: SessionWriteLease
     ) async {
         var saveFailed = false
+        let draftID = UUID()
         do {
+            await startStreamingDraft(
+                sessionID: session.id, token: token, draftID: draftID
+            )
             // `context` excludes discarded failed/interrupted attempts and,
             // for a retry, ends at the original prompt without duplicating
             // the user message. The session transcript itself keeps every
@@ -1208,16 +1331,17 @@ final class ChatViewModel: ObservableObject {
                 model: model,
                 messages: context,
                 reasoningEffort: model == selectedModel ? selectedEffort : nil
-            ) { token in
-                await MainActor.run { [weak self] in
-                    self?.draftReply += token
-                }
+            ) { [weak self] delta in
+                await self?.receiveStreamingToken(
+                    delta, generationToken: token, draftID: draftID
+                )
             }
             // streamChat only returns after a `done` record.
             let finalText = draftReply
             if result.malformed > 0 {
-                saveFailed = !(await saveAssistantMessage(
-                    to: session, content: finalText, state: .failed, lease: lease
+                saveFailed = !(await persistAssistantReply(
+                    to: session, content: finalText, state: .failed,
+                    token: token, draftID: draftID, lease: lease
                 ))
                 if !saveFailed {
                     let count = result.malformed
@@ -1230,20 +1354,23 @@ final class ChatViewModel: ObservableObject {
                     )
                 }
             } else {
-                saveFailed = !(await saveAssistantMessage(
-                    to: session, content: finalText, state: .complete, lease: lease
+                saveFailed = !(await persistAssistantReply(
+                    to: session, content: finalText, state: .complete,
+                    token: token, draftID: draftID, lease: lease
                 ))
                 if !saveFailed { setStatus("done", preserving: .retryConnection) }
             }
         } catch is CancellationError {
-            saveFailed = !(await saveAssistantMessage(
-                to: session, content: draftReply, state: .interrupted, lease: lease
+            saveFailed = !(await persistAssistantReply(
+                to: session, content: draftReply, state: .interrupted,
+                token: token, draftID: draftID, lease: lease
             ))
             if !saveFailed { setStatus("stopped", preserving: .retryConnection) }
         } catch let serverError as ModelServerError {
             if case .incomplete = serverError {
-                saveFailed = !(await saveAssistantMessage(
-                    to: session, content: draftReply, state: .interrupted, lease: lease
+                saveFailed = !(await persistAssistantReply(
+                    to: session, content: draftReply, state: .interrupted,
+                    token: token, draftID: draftID, lease: lease
                 ))
                 if !saveFailed {
                     reportError(
@@ -1254,8 +1381,9 @@ final class ChatViewModel: ObservableObject {
                     )
                 }
             } else {
-                saveFailed = !(await saveAssistantMessage(
-                    to: session, content: draftReply, state: .failed, lease: lease
+                saveFailed = !(await persistAssistantReply(
+                    to: session, content: draftReply, state: .failed,
+                    token: token, draftID: draftID, lease: lease
                 ))
                 if !saveFailed {
                     let failure = modelFailureNotice(for: serverError)
@@ -1269,8 +1397,9 @@ final class ChatViewModel: ObservableObject {
                 }
             }
         } catch {
-            saveFailed = !(await saveAssistantMessage(
-                to: session, content: draftReply, state: .failed, lease: lease
+            saveFailed = !(await persistAssistantReply(
+                to: session, content: draftReply, state: .failed,
+                token: token, draftID: draftID, lease: lease
             ))
             if !saveFailed {
                 reportError(
@@ -1281,6 +1410,9 @@ final class ChatViewModel: ObservableObject {
                     status: error.localizedDescription
                 )
             }
+        }
+        if activeStreamingDraft?.messageID == draftID {
+            activeStreamingDraft = nil
         }
         // Reload before releasing the claim: while this generation still
         // holds the claim, no session switch or new generation can happen,
