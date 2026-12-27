@@ -79,19 +79,80 @@ public struct SessionSummary: Identifiable, Sendable {
     public var model: String?
     public var messageCount: Int
     public var updatedAt: Date
+    /// Display fallback for untitled chats, never written back as a title.
+    public var firstPromptPreview: String? = nil
 }
 
-/// A model served by the local oMLX server (OpenAI-style `/v1/models`).
+/// A model served by the local API (OpenAI-style `/v1/models`).
 public struct ModelInfo: Identifiable, Hashable, Sendable {
     public var id: String { name }
     public var name: String
     public var modelType: String?
     public var maxModelLen: Int?
 
-    public init(name: String, modelType: String? = nil, maxModelLen: Int? = nil) {
+    public let effortLevels: [String]
+    public let defaultEffort: String?
+
+    public init(
+        name: String, modelType: String? = nil, maxModelLen: Int? = nil,
+        effortLevels: [String] = [], defaultEffort: String? = nil
+    ) {
         self.name = name
         self.modelType = modelType
         self.maxModelLen = maxModelLen
+        var seen = Set<String>()
+        let levels = effortLevels.filter { level in
+            !level.isEmpty && level.utf8.count <= 32
+                && level.allSatisfy { $0.isLetter || $0.isNumber || "-_".contains($0) }
+                && !["persistent", "fast"].contains(level.lowercased())
+                && seen.insert(level).inserted
+        }
+        self.effortLevels = levels
+        self.defaultEffort = defaultEffort.flatMap { levels.contains($0) ? $0 : nil }
+            ?? levels.first(where: { $0 == "medium" }) ?? levels.first
+    }
+
+    /// Model catalogs can advertise an ordered list of strings or entries
+    /// with an "effort" identifier. A reasoning flag alone says nothing
+    /// about which levels the server accepts.
+    init?(catalogEntry entry: [String: Any]) {
+        guard let id = (entry["id"] ?? entry["slug"]) as? String else { return nil }
+        let capabilities = entry["capabilities"] as? [String: Any] ?? [:]
+        let options = entry["reasoning_options"] as? [String: Any] ?? [:]
+        let keys = ["supported_reasoning_levels", "reasoning_effort_levels",
+                    "supported_reasoning_efforts", "reasoning_efforts", "reasoning_effort"]
+        var advertised: [Any]?
+        for source in [entry, capabilities] {
+            for key in keys where advertised == nil {
+                advertised = source[key] as? [Any]
+            }
+        }
+        if advertised == nil, options["type"] as? String == "effort" {
+            advertised = options["values"] as? [Any]
+        }
+
+        let levels: [String]
+        if entry["supports_reasoning_effort"] as? Bool == false
+            || capabilities["reasoning_effort"] as? Bool == false {
+            levels = []
+        } else if let advertised {
+            levels = advertised.compactMap { value in
+                (value as? String) ?? ((value as? [String: Any])?["effort"] as? String)
+            }
+        } else {
+            // Some local servers expose only the standard GPT-OSS model ID.
+            // Do not infer controls from arbitrary aliases or partial matches.
+            switch id.lowercased() {
+            case "gpt-oss", "gpt-oss:latest", "gpt-oss:20b", "gpt-oss:120b",
+                 "gpt-oss-20b", "gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-120b":
+                levels = ["low", "medium", "high"]
+            default: levels = []
+            }
+        }
+        let preferred = entry["default_reasoning_effort"] ?? entry["default_reasoning_level"] ?? options["default"]
+        self.init(name: id, modelType: entry["model_type"] as? String,
+                  maxModelLen: (entry["max_model_len"] as? NSNumber)?.intValue,
+                  effortLevels: levels, defaultEffort: preferred as? String)
     }
 }
 
@@ -108,7 +169,7 @@ public enum ConnectionState: Equatable, Sendable {
     public var label: String {
         switch self {
         case .checking: return "checking…"
-        case .connected(let model): return "omlx · \(model) reachable"
+        case .connected(let model): return model.isEmpty ? "Local API connected" : "Local API connected · \(model)"
         case .unavailable: return "model server unreachable"
         }
     }

@@ -1384,6 +1384,12 @@ struct ChatViewModelOrchestrationTests {
                 && viewModel.current?.messages.last?.state == .complete
         }
 
+        // Finishing a generation releases the claim before refreshing the
+        // sidebar. Wait for B's new summary so the next completed list can
+        // only be the stale A snapshot we are about to release.
+        try await waitUntil("retry refresh updates the sidebar") {
+            viewModel.sessions.first(where: { $0.id == sessionB.id })?.messageCount == 3
+        }
         let listsBeforeRelease = await fx.gatedStore.completedListSessions
         await fx.gatedStore.releasePause()
         try await waitUntilAsync("stale completion refresh returns") {

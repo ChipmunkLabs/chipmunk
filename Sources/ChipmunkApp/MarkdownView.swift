@@ -15,14 +15,16 @@ struct MarkdownView: View, Equatable {
         let blocks = MarkdownParseCache.blocks(for: content)
         if blocks.isEmpty {
             Text(content)
-                .lineSpacing(2)
+                .font(.system(size: 15))
+            .lineSpacing(3)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     blockView(block)
                 }
             }
-            .lineSpacing(2)
+            .font(.system(size: 15))
+            .lineSpacing(3)
         }
     }
 
@@ -78,7 +80,7 @@ struct MarkdownView: View, Equatable {
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.secondary.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         case .displayMath(let source):
             MathView(source: source, display: true)
@@ -120,9 +122,9 @@ struct MarkdownView: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.secondary.opacity(0.03))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
         )
     }
@@ -268,7 +270,7 @@ struct MarkdownView: View, Equatable {
 
     /// Width of a space in the font SwiftUI uses for this run.
     private func spaceWidth(for run: MarkdownRun) -> CGFloat {
-        let pointSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+        let pointSize: CGFloat = 15
         let base = NSFont.systemFont(ofSize: pointSize)
         let font: NSFont
         if run.code {
@@ -280,7 +282,7 @@ struct MarkdownView: View, Equatable {
         } else if run.italic {
             font = NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask)
         } else {
-            font = NSFont.preferredFont(forTextStyle: .body)
+            font = base
         }
         return (" " as NSString).size(withAttributes: [.font: font]).width
     }
