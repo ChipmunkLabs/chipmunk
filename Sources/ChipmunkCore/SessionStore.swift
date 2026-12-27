@@ -235,6 +235,143 @@ public actor SessionStore {
         try write(updated, updateTimestamp: false)
     }
 
+    // MARK: - Streaming draft journal
+
+    /// Durable checkpoints for an assistant reply that is still streaming.
+    /// Kept outside the session JSON (a hidden subdirectory), so normal
+    /// session reads, backups, and restores are unaffected until recovery.
+    private struct StreamingDraftRecord: Codable {
+        let sessionID: String
+        let messageID: UUID
+        let content: String
+        let updatedAt: TimeInterval
+    }
+
+    private var draftsDirectory: URL {
+        directory.appendingPathComponent(".streaming-drafts", isDirectory: true)
+    }
+
+    private func streamingDraftURL(for id: UUID) -> URL {
+        draftsDirectory.appendingPathComponent("\(id.uuidString).json")
+    }
+
+    private func ensureDraftsDirectory() throws {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: draftsDirectory.path) {
+            try fm.createDirectory(
+                at: draftsDirectory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        }
+        try setPermissions(0o700, at: draftsDirectory)
+    }
+
+    /// Atomically replace the checkpoint for one in-progress assistant reply.
+    public func saveStreamingDraft(
+        sessionID: String, messageID: UUID, content: String
+    ) async throws {
+        guard Self.isValidSessionID(sessionID) else {
+            throw SessionStoreError.invalidID
+        }
+        try ensureDraftsDirectory()
+        let record = StreamingDraftRecord(
+            sessionID: sessionID,
+            messageID: messageID,
+            content: content,
+            updatedAt: Date().timeIntervalSince1970
+        )
+        let data = try encoder.encode(record)
+        let destination = streamingDraftURL(for: messageID)
+        let temp = draftsDirectory.appendingPathComponent(
+            ".\(messageID.uuidString).tmp"
+        )
+        let fm = FileManager.default
+        do {
+            try data.write(to: temp, options: .atomic)
+            try setPermissions(0o600, at: temp)
+            if fm.fileExists(atPath: destination.path) {
+                try replaceItem(destination, temp)
+            } else {
+                try fm.moveItem(at: temp, to: destination)
+            }
+        } catch {
+            try? fm.removeItem(at: temp)
+            throw error
+        }
+    }
+
+    public func discardStreamingDraft(sessionID: String, messageID: UUID) async {
+        let fm = FileManager.default
+        let destination = streamingDraftURL(for: messageID)
+        try? fm.removeItem(at: destination)
+        let temp = draftsDirectory.appendingPathComponent(
+            ".\(messageID.uuidString).tmp"
+        )
+        try? fm.removeItem(at: temp)
+        _ = sessionID
+    }
+
+    /// Convert any orphaned streaming checkpoints (left by an abrupt quit or
+    /// crash) into interrupted assistant replies, preserving both the prompt
+    /// and the partial text. Already-saved replies and deleted sessions have
+    /// their stale journal entries removed instead of duplicating data.
+    public func recoverStreamingDrafts() async {
+        let fm = FileManager.default
+        let dir = draftsDirectory
+        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else {
+            return
+        }
+        let decoder = JSONDecoder()
+        var records: [(url: URL, draft: StreamingDraftRecord)] = []
+        for name in names.sorted() where name.hasSuffix(".json") {
+            let url = dir.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: url),
+                  let draft = try? decoder.decode(StreamingDraftRecord.self, from: data)
+            else { continue }
+            records.append((url, draft))
+        }
+        records.sort {
+            if $0.draft.updatedAt != $1.draft.updatedAt {
+                return $0.draft.updatedAt < $1.draft.updatedAt
+            }
+            return $0.draft.messageID.uuidString < $1.draft.messageID.uuidString
+        }
+        for item in records {
+            let draft = item.draft
+            guard Self.isValidSessionID(draft.sessionID),
+                  let sessionURL = try? path(for: draft.sessionID)
+            else {
+                try? fm.removeItem(at: item.url)
+                continue
+            }
+            guard fm.fileExists(atPath: sessionURL.path) else {
+                // The session was deleted while the draft was still around.
+                try? fm.removeItem(at: item.url)
+                continue
+            }
+            guard let session = try? load(id: draft.sessionID) else {
+                // Keep the checkpoint if the session is temporarily unreadable.
+                continue
+            }
+            if session.messages.contains(where: { $0.id == draft.messageID }) {
+                // The reply reached disk before the app exited; just drop the journal.
+                try? fm.removeItem(at: item.url)
+                continue
+            }
+            let message = ChatMessage(
+                id: draft.messageID,
+                position: session.nextEvent,
+                role: .assistant,
+                content: draft.content,
+                state: .interrupted
+            )
+            if (try? appendMessage(message, to: session)) != nil {
+                try? fm.removeItem(at: item.url)
+            }
+        }
+    }
+
     public func delete(id: String) throws {
         let url = try path(for: id)
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -274,6 +411,24 @@ public actor SessionStore {
                   object["id"] as? String == id, object["messages"] is [Any],
                   object["nextEvent"] is NSNumber else { continue }
             files.append(url)
+        }
+        if manager.fileExists(atPath: draftsDirectory.path) {
+            let info = try draftsDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard info.isDirectory == true, info.isSymbolicLink != true else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            for name in try manager.contentsOfDirectory(atPath: draftsDirectory.path) {
+                let url = draftsDirectory.appendingPathComponent(name)
+                guard url.lastPathComponent == name, url.pathExtension == "json",
+                      let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { continue }
+                let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard info.isRegularFile == true, info.isSymbolicLink != true else { continue }
+                let record = try JSONDecoder().decode(StreamingDraftRecord.self, from: Data(contentsOf: url))
+                guard record.messageID == id else { continue }
+                if unlink(url.path) != 0, errno != ENOENT {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+            }
         }
         for file in files {
             // Unlike removeItem, unlink cannot recursively delete a directory.
@@ -326,6 +481,9 @@ public actor SessionStore {
                 let copy = stage.appendingPathComponent(file.lastPathComponent)
                 try fm.copyItem(at: file, to: copy)
                 try setPermissions(0o600, at: copy)
+            }
+            if fm.fileExists(atPath: draftsDirectory.path) {
+                try fm.copyItem(at: draftsDirectory, to: stage.appendingPathComponent(".streaming-drafts"))
             }
             try fm.moveItem(at: stage, to: target)
         } catch {
@@ -445,6 +603,15 @@ public actor SessionStore {
             try fm.setAttributes(
                 [.posixPermissions: 0o700], ofItemAtPath: stage.path
             )
+            let savedDrafts = source.appendingPathComponent(".streaming-drafts", isDirectory: true)
+            if fm.fileExists(atPath: savedDrafts.path) {
+                let restoredDrafts = stage.appendingPathComponent(".streaming-drafts", isDirectory: true)
+                try fm.copyItem(at: savedDrafts, to: restoredDrafts)
+                try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: restoredDrafts.path)
+                for file in try fm.contentsOfDirectory(at: restoredDrafts, includingPropertiesForKeys: nil) {
+                    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                }
+            }
             var report = SessionRestoreReport()
             for file in validFiles {
                 let id = file.deletingPathExtension().lastPathComponent
@@ -976,6 +1143,11 @@ public protocol SessionStoring: Sendable {
         to session: Session, content: String, state: MessageState,
         lease: SessionWriteLease?
     ) async throws -> Session
+    func saveStreamingDraft(
+        sessionID: String, messageID: UUID, content: String
+    ) async throws
+    func discardStreamingDraft(sessionID: String, messageID: UUID) async
+    func recoverStreamingDrafts() async
 }
 
 extension SessionStoring {
@@ -1007,6 +1179,14 @@ extension SessionStoring {
         try ensureLeaseAllowsWrite(lease)
         return try await appendAssistantMessage(to: session, content: content, state: state)
     }
+
+    public func saveStreamingDraft(
+        sessionID: String, messageID: UUID, content: String
+    ) async throws {}
+
+    public func discardStreamingDraft(sessionID: String, messageID: UUID) async {}
+
+    public func recoverStreamingDrafts() async {}
 }
 
 private func ensureLeaseAllowsWrite(_ lease: SessionWriteLease?) throws {
