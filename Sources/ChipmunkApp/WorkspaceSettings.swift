@@ -48,6 +48,7 @@ struct WorkspaceSettings: View {
     @Binding var automatic: Bool
     @Binding var manual: WorkspaceLogo
     let back: () -> Void
+    var fromChip = false
     @State private var pane = Pane.appearance
 
     private enum Pane: String, CaseIterable {
@@ -82,7 +83,7 @@ struct WorkspaceSettings: View {
                                 Text("Settings").font(.title2.weight(.semibold))
                                     .accessibilityAddTraits(.isHeader)
                                 Spacer()
-                                BackToChat(action: back).foregroundStyle(Color.readableSecondary)
+                                backButton
                             }
                             .disabled(model.resetting || model.changingProvider)
                             Picker("Settings", selection: $pane) {
@@ -106,12 +107,17 @@ struct WorkspaceSettings: View {
                 .id(pane)
             }
         }
+        .onAppear { if fromChip { pane = .api } }
+    }
+
+    private var backButton: some View {
+        BackToChat(action: back, title: fromChip ? "Back to Chip" : "Back to chat")
+            .foregroundStyle(Color.readableSecondary)
     }
 
     private var navigation: some View {
         VStack(alignment: .leading, spacing: 4) {
-            BackToChat(action: back)
-                .foregroundStyle(Color.readableSecondary)
+            backButton
             Text("Settings").font(.system(size: 22, weight: .semibold))
                 .padding(.leading, 10).padding(.top, 24).padding(.bottom, 12)
                 .accessibilityAddTraits(.isHeader)
@@ -273,7 +279,7 @@ private struct LocalAPISettings: View {
     private var parsed: LocalAPIEndpoint? { LocalAPIEndpoint(address) }
     private var sameEndpoint: Bool { parsed != nil && parsed == model.endpoint }
     private var busy: Bool {
-        model.isStreaming || model.discoveringModels || model.changingProvider || model.resetting
+        model.isGenerating || model.discoveringModels || model.changingProvider || model.resetting
     }
 
     var body: some View {
@@ -292,6 +298,11 @@ private struct LocalAPISettings: View {
                     apiKey = ""
                     folder = sameEndpoint ? model.keyFile?.directory : nil
                 }
+            if model.endpoint != nil && (!model.chip.messages.isEmpty || model.chip.hasDraft) {
+                Text("Disconnecting or changing the address clears your temporary Chip chat and draft.")
+                    .font(.callout).foregroundStyle(Color.readableSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let parsed {
                 Text(verbatim: parsed.url.absoluteString)
                     .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
@@ -370,7 +381,7 @@ private struct LocalAPISettings: View {
     }
 
     @ViewBuilder private var status: some View {
-        if model.isStreaming {
+        if model.isGenerating {
             Text("Finish or stop the reply before switching.")
         } else if model.discoveringModels || model.changingProvider {
             ProgressView().controlSize(.small)

@@ -19,10 +19,6 @@ struct WorkspaceDestination: View {
             .padding(.horizontal, 16).padding(.vertical, 8)
             Divider()
             switch page {
-            case .chip:
-                emptyState("Chip", detail: "Your Chipmunk companion is coming soon.") {
-                    ChipmunkMark(size: 84, monochrome: true)
-                }
             case .schedule:
                 emptyState("Schedule", detail: "Scheduling is coming soon.") {
                     page.icon.font(.system(size: 46, weight: .light))
@@ -33,7 +29,7 @@ struct WorkspaceDestination: View {
                 }
             case .artifacts:
                 artifacts
-            case .review, .settings, .chat: EmptyView()
+            case .review, .settings, .chat, .chip: EmptyView()
             }
         }
     }

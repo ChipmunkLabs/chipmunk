@@ -632,6 +632,7 @@ private final class OrchestrationFixture {
 
     func cleanup() {
         viewModel.stop()
+        viewModel.stopChip()
         // Synchronous teardown cancels pending and active gates before any
         // fixture state disappears, so a failed test cannot leave a gated
         // operation parked forever.
@@ -730,6 +731,204 @@ private final class SwitchableDirectoryLister: @unchecked Sendable {
 }
 
 // MARK: - Tests
+
+@MainActor
+struct ChipConversationTests {
+    private let catalog = ScriptedResponse(body: #"{"data":[{"id":"regular"},{"id":"companion"}]}"#)
+
+    private func connect(_ fx: OrchestrationFixture) async throws {
+        let endpoint = try #require(LocalAPIEndpoint("http://127.0.0.1/\(fx.id)"))
+        await fx.viewModel.applyEndpoint(endpoint, session: fx.urlSession)
+        try #require(fx.viewModel.canSendToChip)
+    }
+
+    private func posts(_ stub: ChatStub) throws -> [RecordedBody] {
+        // Model discovery has no request body.
+        try stub.recordedBodies.filter { !$0.isEmpty }.map { try JSONDecoder().decode(RecordedBody.self, from: $0) }
+    }
+
+    @Test func chipUsesItsOwnModelAndContextWithoutEditingRegularChat() async throws {
+        let fx = OrchestrationFixture(responses: [
+            catalog, ScriptedResponse(body: SSE.complete(["First", " answer"])),
+            ScriptedResponse(body: SSE.complete(["Second answer"])), ScriptedResponse(body: SSE.complete(["Regular answer"]))
+        ])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        let saved = try await fx.store.create(title: "Regular chat", model: "regular")
+        _ = try await fx.store.appendUserMessage(to: saved, content: "Private regular message")
+        vm.chip.draft = "  First question  "
+        vm.sendToChip()
+        #expect(!vm.isChipStreaming && vm.chip.messages.isEmpty)
+        try await connect(fx)
+        #expect(vm.chip.draft == "  First question  ")
+        #expect(vm.chip.modelID == "regular")
+        vm.chip.modelID = "companion"
+        await vm.openSession(id: saved.id)
+        vm.draftPrompt = "Regular draft"
+        vm.sendToChip()
+        #expect(vm.isChipStreaming && vm.chip.draft.isEmpty)
+        #expect(vm.chip.messages.last?.state == .streaming)
+        #expect(!vm.send("No overlapping generation"))
+        vm.chip.draft = "Follow-up"
+        vm.sendToChip()
+        try await waitUntil("first Chip reply") { !vm.isChipStreaming }
+        #expect(vm.chip.draft == "Follow-up")
+        #expect(vm.chip.messages.map(\.content) == ["First question", "First answer"])
+        vm.sendToChip()
+        try await waitUntil("second Chip reply") { !vm.isChipStreaming }
+        #expect(vm.chip.messages.last?.state == .complete)
+        #expect(vm.selectedModel == "regular" && vm.draftPrompt == "Regular draft")
+        #expect(vm.current?.id == saved.id)
+        #expect(try await fx.store.listSessions().map(\.id) == [saved.id])
+        #expect(try await fx.store.load(id: saved.id).messages.map(\.content) == ["Private regular message"])
+        #expect(vm.send("Regular follow-up"))
+        vm.chip.draft = "Wait for regular chat"
+        vm.sendToChip()
+        #expect(!vm.isChipStreaming && vm.chip.draft == "Wait for regular chat")
+        try await waitUntil("regular reply") { !vm.isStreaming }
+        let requests = try posts(fx.stub)
+        try #require(requests.count == 3)
+        #expect(requests.map(\.model) == ["companion", "companion", "regular"])
+        let first = ["system:\(ChipConversation.instructions)", "user:First question"]
+        #expect(requestLines(requests[0]) == first)
+        #expect(requestLines(requests[1]) == first + ["assistant:First answer", "user:Follow-up"])
+        #expect(requestLines(requests[2]) == ["user:Private regular message", "user:Regular follow-up"])
+        #expect(fx.relaunchedViewModel().chip.messages.isEmpty)
+    }
+
+    @Test func stopPreservesPartialTextAndRetryExcludesIt() async throws {
+        let fx = OrchestrationFixture(responses: [
+            catalog, ScriptedResponse(body: SSE.stalledPartial("partial"), stall: true),
+            ScriptedResponse(body: SSE.complete(["fresh answer"]))
+        ])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        try await connect(fx)
+        vm.chip.draft = "Question"
+        vm.sendToChip()
+        try await waitUntil("partial Chip reply") { vm.chip.messages.last?.content == "partial" }
+        #expect(!vm.canReset && !vm.canUseEndpoint)
+        await vm.applyEndpoint(nil)
+        #expect(vm.endpoint != nil)
+        vm.stopChip()
+        try await waitUntil("Chip stopped") { !vm.isChipStreaming }
+        #expect(vm.chip.messages.last?.state == .interrupted)
+        #expect(vm.chip.messages.last?.content == "partial")
+        #expect(vm.chip.problem != nil)
+        vm.chip.draft = "Next draft"
+        vm.sendToChip(retry: true)
+        vm.sendToChip(retry: true)
+        try await waitUntil("Chip retry") { !vm.isChipStreaming }
+        #expect(vm.chip.draft == "Next draft" && vm.chip.problem == nil)
+        #expect(vm.chip.messages.map(\.content) == ["Question", "partial", "fresh answer"])
+        let requests = try posts(fx.stub)
+        try #require(requests.count == 2)
+        #expect(requestLines(requests[0]) == requestLines(requests[1]))
+        #expect(vm.canReset && vm.canUseEndpoint)
+    }
+
+    @Test func immediateStopAndClearLeaveTheModelReadyForANewConversation() async throws {
+        let fx = OrchestrationFixture(responses: [catalog, ScriptedResponse(body: SSE.complete(["OK"]))])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        try await connect(fx)
+        vm.chip.modelID = "companion"
+        vm.chip.draft = "Cancel before sending"
+        vm.sendToChip()
+        vm.stopChip()
+        #expect(!vm.canPickModel && !vm.canSendToChip)
+        try await waitUntil("immediate Chip cancellation") { !vm.isChipStreaming }
+        #expect(vm.chip.messages.last?.state == .interrupted)
+        #expect(try posts(fx.stub).isEmpty)
+        vm.chip.draft = "An unsent draft"
+        vm.chip.clear()
+        #expect(vm.chip.messages.isEmpty && vm.chip.draft.isEmpty && vm.chip.problem == nil)
+        #expect(vm.chip.modelID == "companion" && vm.canSendToChip)
+        vm.sendToChip(retry: true)
+        #expect(!vm.isChipStreaming)
+        vm.chip.draft = "Fresh"
+        vm.sendToChip()
+        try await waitUntil("fresh Chip conversation") { !vm.isChipStreaming }
+        let requests = try posts(fx.stub)
+        try #require(requests.count == 1)
+        #expect(requestLines(requests[0]) == ["system:\(ChipConversation.instructions)", "user:Fresh"])
+        #expect(try await fx.store.listSessions().isEmpty)
+        #expect(fx.relaunchedViewModel().chip.messages.isEmpty)
+        await vm.applyEndpoint(nil)
+        #expect(vm.chip.messages.isEmpty && vm.chip.modelID.isEmpty && !vm.canSendToChip)
+    }
+
+    @Test func fullResetClearsChipMessagesAndDraft() async throws {
+        let fx = OrchestrationFixture(responses: [catalog, ScriptedResponse(body: SSE.complete(["Hi"]))])
+        defer { fx.cleanup() }
+        let vm = fx.relaunchedViewModel()
+        let endpoint = try #require(LocalAPIEndpoint("http://127.0.0.1/\(fx.id)"))
+        await vm.applyEndpoint(endpoint, session: fx.urlSession)
+        vm.chip.draft = "Hello"
+        vm.sendToChip()
+        try await waitUntil("completed Chip reply") { !vm.isChipStreaming }
+        try #require(vm.chip.messages.last?.state == .complete)
+        vm.chip.draft = "Draft"
+        try await vm.fullReset()
+        #expect(vm.chip.messages.isEmpty && vm.chip.draft.isEmpty && vm.chip.modelID.isEmpty)
+        #expect(!vm.canSendToChip)
+    }
+
+    @Test func chipRejectsBrokenOrEmptyRepliesAndRecovers() async throws {
+        let fx = OrchestrationFixture(responses: [
+            catalog, ScriptedResponse(body: SSE.stalledPartial("truncated")),
+            ScriptedResponse(body: SSE.malformedPartial("malformed")),
+            ScriptedResponse(body: SSE.complete([])), ScriptedResponse(status: 401, body: "{}"),
+            ScriptedResponse(body: SSE.complete(["OK"]))
+        ])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        try await connect(fx)
+        vm.chip.draft = "   \n "
+        vm.sendToChip()
+        #expect(!vm.isChipStreaming && vm.chip.messages.isEmpty)
+        vm.chip.draft = "Help"
+        let states: [MessageState] = [.interrupted, .failed, .failed, .failed, .complete]
+        for (index, state) in states.enumerated() {
+            vm.sendToChip(retry: index > 0)
+            try await waitUntil("end of Chip attempt") { !vm.isChipStreaming }
+            #expect(vm.chip.messages.last?.state == state)
+            #expect((vm.chip.problem == nil) == (state == .complete))
+            #expect(vm.errorNotice == nil)
+        }
+        let requests = try posts(fx.stub)
+        #expect(requests.count == states.count)
+        for request in requests {
+            #expect(requestLines(request) == ["system:\(ChipConversation.instructions)", "user:Help"])
+        }
+    }
+
+    @Test func aMissingChoiceBlocksSendAndSwitchingProvidersClearsChip() async throws {
+        let fx = OrchestrationFixture(responses: [
+            catalog, ScriptedResponse(body: SSE.complete(["OK"])),
+            ScriptedResponse(body: #"{"data":[{"id":"regular"}]}"#), catalog, catalog
+        ])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        try await connect(fx)
+        vm.chip.modelID = "companion"
+        vm.chip.draft = "Hello"
+        vm.sendToChip()
+        try await waitUntil("reply before refresh") { !vm.isChipStreaming }
+        await vm.refreshConnection()
+        #expect(!vm.canSendToChip && vm.chip.modelID == "companion")
+        vm.chip.draft = "Keep this"
+        vm.sendToChip()
+        #expect(!vm.isChipStreaming && vm.chip.draft == "Keep this")
+        await vm.refreshConnection()
+        #expect(vm.canSendToChip && vm.chip.modelID == "companion")
+        let other = try #require(LocalAPIEndpoint("http://localhost/\(fx.id)/other"))
+        await vm.applyEndpoint(other, session: fx.urlSession)
+        #expect(vm.chip.messages.isEmpty && vm.chip.draft.isEmpty)
+        #expect(vm.chip.modelID == "regular")
+        #expect(try posts(fx.stub).count == 1)
+    }
+}
 
 @MainActor
 struct ChatViewModelOrchestrationTests {

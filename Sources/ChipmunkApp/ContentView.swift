@@ -169,7 +169,7 @@ struct ContentView<Destination: View>: View {
                     Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
                 }
                 .buttonStyle(WorkspaceButtonStyle())
-                .disabled(viewModel.endpoint == nil || viewModel.isStreaming || viewModel.discoveringModels)
+                .disabled(viewModel.endpoint == nil || viewModel.isGenerating || viewModel.discoveringModels)
                 .help("Refresh models").accessibilityLabel("Refresh models")
             }
             .padding(.horizontal, 17).padding(.vertical, 13)
@@ -292,7 +292,10 @@ struct ContentView<Destination: View>: View {
                 Spacer(minLength: 0)
             }
             VStack(spacing: 6) {
-                if let notice = viewModel.errorNotice {
+                if viewModel.isChipStreaming {
+                    Button("Chip is replying · Show conversation") { open(.chip) }
+                        .buttonStyle(.link)
+                } else if let notice = viewModel.errorNotice {
                     ErrorBanner(
                         notice: notice,
                         onAction: { performErrorAction(notice.action) },

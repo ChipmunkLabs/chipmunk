@@ -150,6 +150,7 @@ public actor OMLXClient {
     public func streamChat(
         model: String,
         messages: [ChatMessage],
+        systemPrompt: String? = nil,
         reasoningEffort: String? = nil,
         onDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> OMLXStreamResult {
@@ -161,8 +162,11 @@ public actor OMLXClient {
         // generations, which keep the stream (and this bound) moving.
         request.timeoutInterval = 300
         setAuth(on: &request)
-        let payload: [[String: String]] = messages.map {
+        var payload: [[String: String]] = messages.map {
             ["role": $0.role.rawValue, "content": $0.content]
+        }
+        if let systemPrompt {
+            payload.insert(["role": "system", "content": systemPrompt], at: 0)
         }
         do {
             var body: [String: Any] = ["model": model, "messages": payload, "stream": true]

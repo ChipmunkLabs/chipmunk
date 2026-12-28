@@ -50,6 +50,10 @@ final class ChatViewModel: ObservableObject {
     }
 
     @Published var connection: ConnectionState = .checking
+    let chip = ChipConversation()
+    @Published private var chipTask: Task<Void, Never>?
+    var isChipStreaming: Bool { chipTask != nil }
+    var isGenerating: Bool { isStreaming || isChipStreaming }
     @Published var isStreaming = false
     @Published var draftReply = ""
     /// Composer text. Owned by the view model so Stop during setup can put
@@ -207,7 +211,7 @@ final class ChatViewModel: ObservableObject {
         _ newValue: LocalAPIEndpoint?, apiKey: String? = nil, saveIn folder: URL? = nil,
         session: URLSession? = nil
     ) async {
-        guard !isStreaming, activeGeneration == nil, !changingProvider, !resetting else { return }
+        guard !isGenerating, activeGeneration == nil, !changingProvider, !resetting else { return }
         if newValue != endpoint || apiKey != nil || newValue == nil {
             changingProvider = true
             discoveryEpoch += 1
@@ -233,7 +237,13 @@ final class ChatViewModel: ObservableObject {
             keyFile = replacement
             hasAPIKey = token != nil
             credentialIssue = nil
-            if newValue != endpoint { effortByModel.removeAll() }
+            if newValue != endpoint {
+                effortByModel.removeAll()
+                // Never carry a Chip conversation into a different provider.
+                // Keep a draft typed before the first connection.
+                if endpoint != nil { chip.clear() }
+                chip.modelID = ""
+            }
             endpoint = newValue
             preferences?.set(newValue?.url.absoluteString, forKey: Self.endpointKey)
             client = newValue.map { OMLXClient(endpoint: $0, apiKey: token, session: session) }
@@ -292,6 +302,9 @@ final class ChatViewModel: ObservableObject {
             if selectedModel.isEmpty || !models.contains(where: { $0.name == selectedModel }) {
                 selectedModel = models.first?.name ?? ""
             }
+            // Pin the initial choice. A refresh must not silently switch Chip
+            // to another model if the chosen one disappears.
+            if endpoint != nil, chip.modelID.isEmpty { chip.modelID = selectedModel }
             clearErrorNotice(matching: .retryConnection)
         } catch {
             guard epoch == discoveryEpoch else { return }
@@ -312,7 +325,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     var canReset: Bool {
-        !resetting && !changingProvider && !isStreaming && activeGeneration == nil && !isDeletingSession
+        !resetting && !changingProvider && !isGenerating && activeGeneration == nil && !isDeletingSession
     }
 
     /// The settings view confirms intent before invoking this operation.
@@ -328,6 +341,8 @@ final class ChatViewModel: ObservableObject {
         if let keyFile { try await credentials.forget(keyFile) }
         client = nil
         endpoint = nil
+        chip.clear()
+        chip.modelID = ""
         effortByModel.removeAll()
         keyFile = nil
         hasAPIKey = false
@@ -695,6 +710,48 @@ final class ChatViewModel: ObservableObject {
             }
         }
     }
+
+    // MARK: - Chip
+
+    var canSendToChip: Bool {
+        canPickModel && client != nil && models.contains { $0.name == chip.modelID }
+    }
+
+    func sendToChip(retry: Bool = false) {
+        guard canSendToChip, let client, let context = chip.begin(retry: retry) else { return }
+        let model = chip.modelID
+        // Claim the local model before suspending. Stop keeps the claim until
+        // the stream unwinds, so a late delta cannot land in a newer bubble.
+        chipTask = Task { [weak self, chip] in
+            defer { self?.chipTask = nil }
+            do {
+                try Task.checkCancellation()
+                let result = try await client.streamChat(
+                    model: model, messages: context, systemPrompt: ChipConversation.instructions
+                ) { delta in
+                    await chip.receive(delta)
+                }
+                try Task.checkCancellation()
+                if result.malformed > 0 {
+                    chip.finish(.failed, problem: "The model returned an incomplete reply.")
+                } else if result.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    chip.finish(.failed, problem: "The model returned an empty reply.")
+                } else {
+                    chip.finish(.complete)
+                }
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    chip.finish(.interrupted, problem: "Reply stopped")
+                } else if case ModelServerError.incomplete = error {
+                    chip.finish(.interrupted, problem: "The connection closed before Chip finished.")
+                } else {
+                    chip.finish(.failed, problem: self?.modelFailureNotice(for: error).message)
+                }
+            }
+        }
+    }
+
+    func stopChip() { chipTask?.cancel() }
 
     // MARK: - Chat
 
@@ -1076,7 +1133,7 @@ final class ChatViewModel: ObservableObject {
     /// Whether the latest message is a failed or interrupted assistant
     /// reply that can be retried.
     var canRetryLastReply: Bool {
-        guard !isStreaming, let current else { return false }
+        guard !isGenerating, let current else { return false }
         return ChatContext.retryMessages(for: current.messages) != nil
     }
 
@@ -1167,12 +1224,13 @@ final class ChatViewModel: ObservableObject {
     }
 
     var canPickModel: Bool {
-        endpoint != nil && !resetting && !changingProvider && !discoveringModels && !isStreaming
+        endpoint != nil && !resetting && !changingProvider && !discoveringModels && !isGenerating
     }
 
     /// A previously saved chat may refer to a different server's model.
     var canUseEndpoint: Bool {
-        guard !resetting, !changingProvider, client != nil, !discoveringModels || !models.isEmpty else { return false }
+        guard !isChipStreaming, !resetting, !changingProvider, client != nil,
+              !discoveringModels || !models.isEmpty else { return false }
         return endpoint == nil || models.contains(where: { $0.name == selectedModel })
     }
 

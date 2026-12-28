@@ -31,7 +31,7 @@ open .build/out/Chipmunk.app
 `swift test` runs the `ChipmunkCore` unit tests and the `ChipmunkApp`
 chat orchestration tests.
 `./Tools/make-app.sh` builds a debug `Chipmunk.app` bundle in
-`.build/out/`; pass `release` for a release build. Conversations are
+`.build/out/`; pass `release` for a release build. Regular chats are
 stored as one JSON file per session in
 `~/Library/Application Support/Chipmunk/sessions`. New, migrated, and
 rewritten sessions use owner-only permissions (`0600` files in a `0700`
@@ -48,12 +48,28 @@ The sidebar stays visible outside Settings. Use the magnifying glass
 or ⌘F to search chats. Expand **More** for **Schedule**. The project
 header has a plus button for new projects, and the gear opens Settings.
 **Artifacts** collects code blocks from completed replies in the current
-conversation. Chip, Plugins, Schedule and Code Review are placeholders.
+conversation. Plugins, Schedule and Code Review are placeholders.
+
+### Chip (prototype)
+
+Choose **Chip** in the sidebar for a temporary conversation with a local
+model. After your first message, a smaller Chip stays centered above the
+conversation. Chip turns to face the pointer in both places unless macOS
+Reduce Motion is on.
+
+Use **Connect a local model** if needed, then click the model at the top right
+to choose a model independently of regular chat. Press Return to send.
+Chip replies in a message bubble. You can stop a reply and retry it.
+Chip only receives this conversation and has no tools or file access.
+
+Chip keeps one conversation in memory, separate from Recents. Use
+**… → Clear conversation** to start over. Quitting, disconnecting, changing
+the Local API address or using Full Reset also clears the chat and draft.
 
 ### Settings
 
 Click the gear or press ⌘, to open Settings across the entire window. Use
-**Back to chat** or Escape to return to your conversation.
+**Back to chat**, **Back to Chip** or Escape to return to your conversation.
 Choose **Local API** and enter a
 base URL such as `http://localhost:1234/v1` and click **Save and connect**.
 A bare origin uses `/v1`. An explicit base path is used as entered.
@@ -68,7 +84,7 @@ folder** to save it on a local volume. Chipmunk encrypts the file for that
 exact API address and stores the encryption key in macOS Keychain. To change
 the save location, re-enter the token and choose another folder. **Forget
 key** removes the credential. **Disconnect** forgets both the key and the
-address and keeps the chats.
+address and keeps regular chats.
 
 Once connected, click the model below the prompt. When the server lists
 reasoning effort levels for a model, select its effort here and click the
@@ -83,7 +99,7 @@ the selected server. Suggestions fill an editable draft without sending.
 
 **Appearance** controls System, Light or Dark mode and the accent theme.
 Pick the original logo or one of seven holiday designs. The logo changes
-throughout the app and in the Dock. Chip keeps the monochrome original.
+throughout the app and in the Dock. Chip’s sidebar icon keeps the monochrome original.
 Chipmunk also updates the Finder icon where the app is writable and has
 no other custom icon.
 
@@ -108,7 +124,7 @@ Recents. For Remote, use **Connect** to open an SMB share in Finder, sign in
 there, then choose a connected device and a folder on it. Remote folders
 are required. Finder manages the connection and sign-in.
 
-Chat history always stays in `~/Library/Application Support/Chipmunk/sessions`.
+Regular chat history stays in `~/Library/Application Support/Chipmunk/sessions`.
 Folder links and project groups are Mac preferences, separate from backups.
 Linking a folder does not send its contents to the model. The permission
 selector is a preview and does not grant access.
