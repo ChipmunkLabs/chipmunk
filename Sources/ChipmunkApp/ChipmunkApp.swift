@@ -3,30 +3,32 @@ import SwiftUI
 @main
 struct ChipmunkApp: App {
     @StateObject private var viewModel = ChatViewModel(preferences: .standard)
+    @StateObject private var commands = WorkspaceCommandCenter()
 
     var body: some Scene {
         WindowGroup("Chipmunk") {
-            WorkspaceRoot(model: viewModel)
+            WorkspaceWindow(model: viewModel, commands: commands)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 760)
-        .commands { WorkspaceCommands() }
+        .commands { WorkspaceCommands(model: viewModel, commands: commands) }
     }
 }
 
-private struct WorkspaceCommands: Commands {
-    @FocusedValue(\.workspaceActions) private var actions
+struct WorkspaceCommands: Commands {
+    @ObservedObject var model: ChatViewModel
+    @ObservedObject var commands: WorkspaceCommandCenter
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { actions?.openSettings?() }
+            Button("Settings…") { commands.openSettings(in: model) }
                 .keyboardShortcut(",", modifiers: .command)
-                .disabled(actions?.openSettings == nil)
+                .disabled(!commands.canOpenSettings(in: model))
         }
         CommandGroup(replacing: .newItem) {
-            Button("New Chat") { actions?.newChat?() }
+            Button("New Chat") { commands.newChat(in: nil, model: model) }
                 .keyboardShortcut("n", modifiers: .command)
-                .disabled(actions?.newChat == nil)
+                .disabled(!commands.canStartNewChat(in: model))
         }
     }
 }

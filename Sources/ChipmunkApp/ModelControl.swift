@@ -55,11 +55,7 @@ struct ModelControl: View {
         .accessibilityLabel(levels.isEmpty ? "Model" : "Model and effort")
         .accessibilityValue(model.endpoint == nil ? "Requires a custom local API" : summary)
         .popover(isPresented: $expanded, arrowEdge: .bottom) {
-            if levels.isEmpty {
-                modelList
-            } else {
-                effortPanel
-            }
+            effortPanel
         }
     }
 
@@ -89,6 +85,22 @@ struct ModelControl: View {
                             .lineLimit(1)
                     }
                     if levels.count > 1 { track(levels: levels, index: index) }
+                }
+                .padding(.horizontal, 6)
+            } else if levels.isEmpty {
+                VStack(spacing: 4) {
+                    HStack {
+                        Text("Effort").font(.callout)
+                        Spacer()
+                        Text("Unavailable").font(.callout.weight(.semibold))
+                    }
+                    .foregroundStyle(.secondary)
+                    track(levels: ["low", "medium", "high"], index: 0)
+                        .grayscale(1)
+                        .opacity(0.45)
+                        .disabled(true)
+                        .accessibilityValue("Unavailable for this model")
+                        .help("This model does not advertise effort levels.")
                 }
                 .padding(.horizontal, 6)
             }
