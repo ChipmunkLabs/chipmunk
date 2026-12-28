@@ -34,6 +34,7 @@ struct WorkspaceRoot: View {
     @ObservedObject var model: ChatViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = WorkspacePage.chat
+    @State private var settingsFromChip = false
     @State private var holiday = WorkspaceLogo.holiday(on: Date())
     @AppStorage("appearance") private var appearance = WorkspaceAppearance.system
     @AppStorage("accentTheme") private var theme = WorkspaceTheme.chipmunk
@@ -54,12 +55,15 @@ struct WorkspaceRoot: View {
         ContentView(viewModel: model, page: page, open: open, newChat: newChat) {
             switch page {
             case .chat: EmptyView()
+            case .chip:
+                ChipView(model: model, chip: model.chip, back: back, settings: { open(.settings) })
             case .settings:
                 WorkspaceSettings(model: model, appearance: $appearance, theme: $theme,
-                                  automatic: $automatic, manual: $manual, back: back)
+                                  automatic: $automatic, manual: $manual, back: back,
+                                  fromChip: settingsFromChip)
             case .review:
                 CodeReviewPreview(back: back)
-            case .artifacts, .chip, .plugins, .schedule:
+            case .artifacts, .plugins, .schedule:
                 WorkspaceDestination(page: page, model: model, back: back)
             }
         }
@@ -88,6 +92,7 @@ struct WorkspaceRoot: View {
 
     private func open(_ destination: WorkspacePage) {
         guard !model.resetting, !model.changingProvider else { return }
+        if destination == .settings { settingsFromChip = page == .chip }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { page = destination }
     }
 
@@ -97,21 +102,22 @@ struct WorkspaceRoot: View {
         Task { await model.newSession(in: project) }
     }
 
-    private func back() { open(.chat) }
+    private func back() { open(page == .settings && settingsFromChip ? .chip : .chat) }
 }
 
 struct BackToChat: View {
     let action: () -> Void
+    var title = "Back to chat"
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                Text("Back to chat").fontWeight(.medium)
+                Text(title).fontWeight(.medium)
             }
             .padding(.horizontal, 10).frame(height: 32)
         }
         .buttonStyle(WorkspaceButtonStyle())
         .keyboardShortcut(.cancelAction)
-        .help("Back to chat (Esc)")
+        .help("\(title) (Esc)")
     }
 }

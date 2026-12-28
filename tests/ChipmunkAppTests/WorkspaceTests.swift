@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import ChipmunkApp
 import ChipmunkCore
@@ -48,6 +49,59 @@ struct WorkspaceTests {
         let tail = try #require(bitmap.colorAt(x: 21, y: 25))
         #expect(outside.alphaComponent == 0)
         #expect(tail.alphaComponent == 1)
+    }
+
+    @MainActor
+    @Test func chipPortraitsLoadFromPackagedPNGs() throws {
+        for artwork in [ChipPortrait.artwork, ChipFace.fur] {
+            let portrait = try #require(artwork)
+            let image = try #require(portrait.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            #expect(bitmap.pixelsWide >= 304)
+            #expect(bitmap.colorAt(x: 0, y: 0)?.alphaComponent == 0)
+            let center = try #require(bitmap.colorAt(x: image.width / 2, y: image.height / 2))
+            #expect(center.alphaComponent > 0.9)
+        }
+    }
+
+    @Test func chipTurnsTowardThePointerAndFacesForwardOnExit() {
+        let frame = CGRect(x: 220, y: 124, width: 160, height: 152)
+        let front = ChipFacing(toward: nil, in: frame)
+        #expect(front == ChipFacing(toward: CGPoint(x: 300, y: 200), in: frame))
+        #expect(front.yaw == 0 && front.pitch == 0)
+        let left = ChipFacing(toward: CGPoint(x: 100, y: 60), in: frame)
+        let right = ChipFacing(toward: CGPoint(x: 500, y: 340), in: frame)
+        #expect(left.yaw < 0 && left.pitch < 0)
+        #expect(right.yaw == -left.yaw && right.pitch == -left.pitch)
+        let center = front.project(x: 0, latitude: 0).point
+        let turned = right.project(x: 0, latitude: 0).point
+        #expect(turned.x > center.x && turned.y > center.y)
+        #expect(right.project(x: 0.4, latitude: 0).depth < right.project(x: -0.4, latitude: 0).depth)
+        let edge = ChipFacing(toward: CGPoint(x: 5000, y: 3000), in: frame)
+        #expect(edge.yaw < .pi / 6 && edge.pitch < .pi / 8)
+    }
+
+    @MainActor
+    @Test(arguments: [CGFloat(68), CGFloat(162)])
+    func turningChipsFaceKeepsTheSilhouetteStill(size: CGFloat) throws {
+        let frame = CGRect(x: 0, y: 0, width: size, height: size)
+        func render(_ point: CGPoint) throws -> NSBitmapImageRep {
+            let face = ChipFace(facing: ChipFacing(toward: point, in: frame))
+            let renderer = ImageRenderer(content: face.frame(width: frame.width, height: frame.height))
+            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        }
+        let left = try render(CGPoint(x: -400, y: -300))
+        let right = try render(CGPoint(x: 550, y: 460))
+        var movedOutline = 0, changedInside = 0
+        for y in 0..<left.pixelsHigh {
+            for x in 0..<left.pixelsWide {
+                guard let a = left.colorAt(x: x, y: y), let b = right.colorAt(x: x, y: y) else { continue }
+                if (a.alphaComponent > 0.5) != (b.alphaComponent > 0.5) { movedOutline += 1 }
+                if a.alphaComponent > 0.9 && a != b { changedInside += 1 }
+            }
+        }
+        #expect(movedOutline == 0)
+        #expect(changedInside > 100)
     }
 
     @Test func artifactsKeepCodeAndSkipIncompleteOrUserMessages() {
