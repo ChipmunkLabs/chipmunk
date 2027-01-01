@@ -17,6 +17,8 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+<p align="center"><strong>English</strong> | <a href="README.ko.md">한국어</a></p>
+
 Chipmunk brings everyday conversations, personal assistants, documents and
 approval-first coding together in one native app. Use a model on your Mac,
 keep your work organized locally, and continue through a paired device when
