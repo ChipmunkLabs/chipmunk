@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Render the existing original plush mascot as a new full-body companion.
+/// Render the original full-body plush mascot as a desktop companion.
 /// Only a public activity pose and bounded frame number reach the artwork.
 /// The transparent bitmap is also the hit mask (no invisible window clicks).
 struct DesktopChipSprite {
@@ -20,7 +20,12 @@ struct DesktopChipSprite {
 
     init(_ pose: PetStatus, frame: Int, appearance: DesktopChipAppearance = .plush,
          personal: CGImage? = nil) {
-        if appearance == .pixel {
+        let usePersonal = appearance == .personal && personal != nil
+        // Pixel and personal selections never decode the bundled plush images.
+        let bundledArtwork = appearance == .pixel || usePersonal ? nil : Self.plushArtwork(for: pose)
+        if appearance == .pixel || (!usePersonal && bundledArtwork == nil) {
+            // A damaged/missing resource never produces an invisible pet.
+            // Package verification and tests require the complete plush set.
             let pixel = DesktopChipPixel(pose, frame: frame)
             image = pixel.image; alpha = pixel.alpha; pixelSide = DesktopChipPixel.side
             prefersNearestNeighbor = true
@@ -41,7 +46,7 @@ struct DesktopChipSprite {
         canvas.scaleBy(x: CGFloat(side) / 100, y: -CGFloat(side) / 100)
         let art = Art(context: canvas)
         if appearance == .personal, let personal { art.drawPersonal(personal, pose: pose, frame: frame) }
-        else { art.draw(pose, frame: frame) }
+        else if let bundledArtwork { art.drawPlush(bundledArtwork, pose: pose, frame: frame) }
         if let data = canvas.data?.assumingMemoryBound(to: UInt8.self) {
             alpha = (0..<(side * side)).map { data[$0 * 4 + 3] }
         } else { alpha = [UInt8](repeating: 0, count: side * side) }
@@ -54,9 +59,35 @@ struct DesktopChipSprite {
               let source = CGImageSourceCreateWithURL(path as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
-    private static let head = load("Chip")
-    private static let bodyTexture = load("ChipFur")?.cropping(to: CGRect(x: 136, y: 174, width: 200, height: 180))
-    private static let creamTexture = head?.cropping(to: CGRect(x: 83, y: 216, width: 75, height: 70))
+    // All five poses are original cohesive full-body illustrations. Keep
+    // their measured transparent margins and crop the four sheet cells once,
+    // rather than reassembling the character from separate geometric limbs.
+    private static let neutralArtwork = load("ChipFullBody")?.cropping(
+        to: CGRect(x: 114, y: 38, width: 919, height: 1160))
+    private static let poseSheet = load("ChipFullBodyPoses")
+    private static let acornArtwork = poseSheet?.cropping(
+        to: CGRect(x: 55, y: 8, width: 480, height: 604))
+    private static let restingArtwork = poseSheet?.cropping(
+        to: CGRect(x: 653, y: 13, width: 484, height: 596))
+    private static let writingArtwork = poseSheet?.cropping(
+        to: CGRect(x: 45, y: 639, width: 488, height: 608))
+    private static let checkingArtwork = poseSheet?.cropping(
+        to: CGRect(x: 650, y: 638, width: 496, height: 608))
+
+    static var hasRedesignedPlushArtwork: Bool {
+        [neutralArtwork, acornArtwork, restingArtwork, writingArtwork, checkingArtwork]
+            .allSatisfy { $0 != nil }
+    }
+
+    private static func plushArtwork(for pose: PetStatus) -> CGImage? {
+        switch pose {
+        case .idle, .complete, .delegating: return acornArtwork
+        case .resting: return restingArtwork
+        case .writing: return writingArtwork
+        case .checking: return checkingArtwork
+        default: return neutralArtwork
+        }
+    }
 
     private struct Art {
         let context: CGContext
@@ -114,103 +145,6 @@ struct DesktopChipSprite {
                                        endCenter: CGPoint(x: bounds.midX, y: bounds.midY),
                                        endRadius: radius ?? max(bounds.width, bounds.height) * 0.72,
                                        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            context.restoreGState()
-        }
-
-        /// Sculpt a pillow-like shape using the same warm fur from the
-        /// shipped portrait, radial light and subtle edge occlusion.
-        private func plush(_ bounds: CGRect, cream: Bool = false, angle: CGFloat = 0) {
-            context.saveGState()
-            context.translateBy(x: bounds.midX, y: bounds.midY)
-            context.rotate(by: angle)
-            let shapeBounds = rect(-bounds.width/2, -bounds.height/2, bounds.width, bounds.height)
-            furVolume(ellipse(shapeBounds), bounds: shapeBounds, cream: cream)
-            context.restoreGState()
-        }
-
-        private func furVolume(_ shape: CGPath, bounds shapeBounds: CGRect, cream: Bool = false) {
-            shade(shape, bounds: shapeBounds,
-                  colors: cream ? [color(0xfff5df), color(0xffdfae), color(0xce9a60)]
-                                : [color(0xffcf84), color(0xeea247), color(0xbb632b), color(0x86451d)])
-            // Sample the portrait at a consistent fur scale instead of
-            // squeezing the same large crop into tiny paws and feet.
-            if let source = cream ? DesktopChipSprite.creamTexture : DesktopChipSprite.bodyTexture {
-                let width = min(source.width, max(8, Int((shapeBounds.width * 3.4).rounded(.up))))
-                let height = min(source.height, max(8, Int((shapeBounds.height * 3.4).rounded(.up))))
-                let sample = source.cropping(to: CGRect(x: (source.width-width)/2,
-                                                        y: (source.height-height)/2,
-                                                        width: width, height: height)) ?? source
-                context.saveGState()
-                context.addPath(shape); context.clip()
-                bitmap(sample, in: shapeBounds, opacity: cream ? 0.83 : 0.90)
-                // Multiply dimensional shadows over the fur, retaining hair
-                // detail instead of flattening it with an opaque color wash.
-                context.setBlendMode(.multiply)
-                shade(shape, bounds: shapeBounds,
-                      colors: [color(0xffffff, 0), color(0xca935c, 0.09),
-                               color(0x854725, cream ? 0.34 : 0.56)],
-                      radius: max(shapeBounds.width, shapeBounds.height)*0.57)
-                context.setBlendMode(.screen)
-                shade(shape, bounds: shapeBounds,
-                      colors: [color(0xffedc6, 0.20), color(0xffdb91, 0.04),
-                               color(0xfff4df, 0)],
-                      radius: max(shapeBounds.width, shapeBounds.height)*0.48)
-                context.restoreGState()
-            }
-        }
-
-        /// A single continuous forelimb: softly curved shoulder, broad elbow,
-        /// tapered wrist and a small rounded mitten. No separate ball-shaped
-        /// hand or hard wrist seam. Mirroring keeps the same anatomy both sides.
-        private func forepaw(right: Bool, tipX: CGFloat, tipY: CGFloat, shoulderY: CGFloat, relaxed: Bool) {
-            context.saveGState()
-            if right {
-                context.translateBy(x: 108, y: 0)
-                context.scaleBy(x: -1, y: 1)
-            }
-            let paw = CGMutablePath()
-            paw.move(to: CGPoint(x: 35, y: shoulderY))
-            if relaxed {
-                // At rest, let the little paw hang in a soft taper, rather than
-                // curling a thick mitten horizontally against the stomach.
-                paw.addCurve(to: CGPoint(x: 29, y: shoulderY+9),
-                             control1: CGPoint(x: 31, y: shoulderY-0.5),
-                             control2: CGPoint(x: 28, y: shoulderY+4))
-                paw.addCurve(to: CGPoint(x: 33, y: tipY+1.5),
-                             control1: CGPoint(x: 29, y: tipY-5),
-                             control2: CGPoint(x: 30, y: tipY+0.5))
-                paw.addCurve(to: CGPoint(x: 40.5, y: tipY-1),
-                             control1: CGPoint(x: 35.5, y: tipY+4),
-                             control2: CGPoint(x: 40, y: tipY+2))
-                paw.addCurve(to: CGPoint(x: 39.5, y: shoulderY+8),
-                             control1: CGPoint(x: 41.5, y: tipY-4.5),
-                             control2: CGPoint(x: 39, y: shoulderY+12))
-                paw.addQuadCurve(to: CGPoint(x: 35, y: shoulderY),
-                                 control: CGPoint(x: 40, y: shoulderY+0.5))
-                paw.closeSubpath()
-                furVolume(paw, bounds: paw.boundingBoxOfPath)
-                context.restoreGState()
-                return
-            }
-            paw.addCurve(to: CGPoint(x: 27, y: shoulderY+10),
-                         control1: CGPoint(x: 29, y: shoulderY-1),
-                         control2: CGPoint(x: 25, y: shoulderY+5))
-            paw.addCurve(to: CGPoint(x: tipX-6, y: tipY+5),
-                         control1: CGPoint(x: 27, y: tipY+2),
-                         control2: CGPoint(x: tipX-12, y: tipY+7))
-            paw.addCurve(to: CGPoint(x: tipX, y: tipY),
-                         control1: CGPoint(x: tipX-1, y: tipY+6),
-                         control2: CGPoint(x: tipX+2, y: tipY+3))
-            paw.addCurve(to: CGPoint(x: tipX-5, y: tipY-4.5),
-                         control1: CGPoint(x: tipX-0.5, y: tipY-3),
-                         control2: CGPoint(x: tipX-2.5, y: tipY-4.5))
-            paw.addCurve(to: CGPoint(x: 35, y: shoulderY+7),
-                         control1: CGPoint(x: tipX-9, y: tipY-4.5),
-                         control2: CGPoint(x: 35.5, y: shoulderY+10))
-            paw.addQuadCurve(to: CGPoint(x: 35, y: shoulderY),
-                             control: CGPoint(x: 38, y: shoulderY+2))
-            paw.closeSubpath()
-            furVolume(paw, bounds: paw.boundingBoxOfPath)
             context.restoreGState()
         }
 
@@ -293,8 +227,8 @@ struct DesktopChipSprite {
             context.restoreGState()
         }
 
-        private func magnifier(_ x: CGFloat, _ y: CGFloat, phase: CGFloat, angle: CGFloat = 0.2) {
-            context.saveGState(); context.translateBy(x: x, y: y); context.rotate(by: angle + phase*0.02)
+        private func magnifier(_ x: CGFloat, _ y: CGFloat, phase: CGFloat) {
+            context.saveGState(); context.translateBy(x: x, y: y); context.rotate(by: 0.2 + phase*0.02)
             line([CGPoint(x: 4.5, y: 4.5), CGPoint(x: 10.5, y: 12)], tint: 0x754726, width: 4)
             line([CGPoint(x: 4.7, y: 4.6), CGPoint(x: 9.7, y: 11)], tint: 0xd9934c, width: 1.4)
             let glass = rect(-7.2, -7.2, 14.4, 14.4)
@@ -338,109 +272,46 @@ struct DesktopChipSprite {
             }
         }
 
-        func draw(_ pose: PetStatus, frame: Int) {
+        /// Render a single coherent illustrated pose at a consistent height,
+        /// with its feet anchored near the bottom of the transparent hit mask.
+        /// Awareness badges and gentle frame transforms are still native.
+        func drawPlush(_ image: CGImage, pose: PetStatus, frame: Int) {
             let t = CGFloat(((frame % 8) + 8) % 8) / 8
             let wave = sin(t * .pi * 2)
-            let bounce = max(0, sin(t * .pi))
-            let resting = pose == .resting
-            let jump: CGFloat = pose == .complete ? -3.2*bounce : -0.9*wave
+            let hop = max(0, sin(t * .pi))
+            let height: CGFloat = 87
+            let width = height * CGFloat(image.width) / CGFloat(image.height)
+            let rise = pose == .complete ? 3.1 * hop : 0.55 * wave
             let tilt: CGFloat
             switch pose {
-            case .resting: tilt = -0.17
-            case .error: tilt = -0.10
-            case .thinking: tilt = 0.10 + 0.025*wave
-            case .checking: tilt = 0.045
-            case .writing: tilt = 0.05
-            default: tilt = 0.018*wave
+            case .thinking: tilt = 0.020 + wave*0.012
+            case .error: tilt = -0.025
+            case .resting: tilt = -0.012
+            default: tilt = wave*0.008
             }
             context.saveGState()
-            context.translateBy(x: 0, y: jump)
-
-            // All major shapes are fuzzy shaded volumes. Body is behind
-            // the existing Chip head (which already includes one tail).
-            plush(rect(27, resting ? 60 : 53, 52, resting ? 31 : 41))
-            plush(rect(41, resting ? 68 : 64, 25, resting ? 22 : 26), cream: true)
-            plush(rect(29, 86, 19, 10), angle: -0.09)
-            plush(rect(62, 86, 19, 10), angle: 0.09)
-            // Both front limbs are continuous soft shapes; tuck the shoulder
-            // under the portrait so only the relaxed forearm and mitten show.
-            let shoulderY: CGFloat = resting ? 69 : 63
-            let left: (CGFloat, CGFloat)
-            let right: (CGFloat, CGFloat)
-            switch pose {
-            case .idle, .complete:
-                left = (49, 78); right = (49, 78)
-            case .writing:
-                left = (46, 79); right = (46, 77 + 0.7*wave)
-            case .checking:
-                left = (43, 81); right = (39, 74)
-            case .delegating:
-                left = (45, 75-wave); right = (45, 75+wave)
-            case .resting:
-                left = (45, 83); right = (45, 83)
-            case .listening:
-                left = (43, 79); right = (43, 82)
-            default:
-                left = (43, 82); right = (43, 82)
-            }
-            let relaxed = ![.idle, .complete, .writing, .checking, .delegating, .resting].contains(pose)
-            forepaw(right: false, tipX: left.0, tipY: left.1, shoulderY: shoulderY, relaxed: relaxed || pose == .checking)
-            forepaw(right: true, tipX: right.0, tipY: right.1, shoulderY: shoulderY, relaxed: relaxed)
-
-            context.saveGState()
-            context.translateBy(x: 50, y: resting ? 37 : 34)
+            context.translateBy(x: 49, y: 96-rise)
             context.rotate(by: tilt)
-            if resting { context.scaleBy(x: 1.015, y: 0.93) }
-            if let head = DesktopChipSprite.head {
-                bitmap(head, in: rect(-43, -38, 86, 86))
-            } else {
-                // Packaging validation catches missing art; keep a gentle
-                // original geometric fallback rather than a blank target.
-                plush(rect(-31, -24, 67, 65))
-                plush(rect(-32, -31, 19, 21))
-                plush(rect(19, -31, 19, 21))
-                plush(rect(-24, 1, 28, 23), cream: true)
-                plush(rect(7, 1, 28, 23), cream: true)
-                for x: CGFloat in [-11, 19] {
-                    let eye = rect(x, -8, 8, 11)
-                    shade(ellipse(eye), bounds: eye, colors: [color(0x604126), color(0x160e07)])
-                    fill(ellipse(rect(x+2, -7, 2.5, 2.5)), 0xffffff)
-                }
-                fill(ellipse(rect(6, 3, 6, 4)), 0x5b2b14)
-            }
-            if resting || (pose == .idle && frame % 8 == 7) {
-                // Warm textured eyelids preserve the actual portrait's
-                // visual identity, then a soft closed-eye seam.
-                for eye in [CGPoint(x: -1.4, y: 5.1), CGPoint(x: 20.9, y: 3.9)] {
-                    let lid = rect(eye.x - 4, eye.y - 5.8, 8.6, 12.5)
-                    plush(lid)
-                    let seam = CGMutablePath()
-                    seam.move(to: CGPoint(x: eye.x-2.5, y: eye.y+0.7))
-                    seam.addQuadCurve(to: CGPoint(x: eye.x+3.7, y: eye.y+0.7), control: CGPoint(x: eye.x+0.5, y: eye.y+3))
-                    stroke(seam, tint: 0x70441c, width: 1.05, alpha: 0.88)
-                }
-            }
+            context.scaleBy(x: 1 + 0.002*wave, y: 1 + 0.006*wave)
+            bitmap(image, in: rect(-width/2, -height, width, height))
             context.restoreGState()
 
-            // Props sit over the continuous paws, not over extra hand balls.
+            // Props in the illustrated poses are physically held, so do not
+            // composite another copy over them. Other activity cues remain
+            // distinct and readable even at the compact desktop size.
             switch pose {
-            case .idle: acorn(54, 76, scale: 0.94)
-            case .resting:
-                sleepMark(75, 9-wave, size: 5); sleepMark(85, 5-wave, size: 7)
+            case .idle, .writing, .checking: break
+            case .resting: sleepMark(82, 13-wave, size: 5); sleepMark(90, 7-wave, size: 6)
             case .listening: listening(83, 18, phase: 1.4*wave)
-            case .thinking: acorn(86, 18-bounce*2, scale: 0.89, angle: 0.16*wave)
-            case .writing: drawPaper(55, 78, tilt: -0.10, phase: 0.7*wave)
-            case .checking: magnifier(76, 58, phase: wave, angle: 0.65)
+            case .thinking: acorn(88, 18-hop*2, scale: 0.8, angle: 0.14*wave)
             case .delegating:
-                acorn(39, 76-wave, scale: 0.88, angle: -0.16)
-                acorn(68, 74+wave, scale: 0.88, angle: 0.16)
+                acorn(83, 13-wave, scale: 0.65)
+                acorn(93, 16+wave, scale: 0.60)
             case .waiting, .error, .paused, .disconnected:
-                badge(pose, x: 86, y: 17, phase: wave)
+                badge(pose, x: 88, y: 17, phase: wave)
             case .complete:
-                acorn(54, 76-bounce, scale: 0.96)
-                sparkle(86, 13+bounce, size: 6); sparkle(10, 22-bounce, size: 4.7)
+                sparkle(88, 13+hop, size: 6); sparkle(9, 22-hop, size: 4.7)
             }
-            context.restoreGState()
         }
     }
 }
