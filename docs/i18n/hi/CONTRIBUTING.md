@@ -1,55 +1,55 @@
-<p align="center"><a href="README.md">README</a> · <a href="../../../README.md">English</a> · <a href="../README.md">सूची</a></p>
+<p align="center"><a href="README.md">README</a> · <a href="../../../CONTRIBUTING.md">English</a> · <a href="../README.md">सूची</a></p>
 
 # Chipmunk में योगदान
 
-Chipmunk में आपकी रुचि के लिए धन्यवाद — macOS के लिए एक local-first AI workspace,
-जिसका iPhone companion विकास में है। यह गाइड बताती है कि local build कैसे सेट अप
-करें, project के checks कैसे चलाएँ, और किसी बदलाव को विचार से जुड़े हुए pull
-request तक कैसे ले जाएँ।
+Chipmunk में योगदान देने की आपकी रुचि के लिए धन्यवाद! यह macOS के लिए
+लोकल-फ़र्स्ट AI वर्कस्पेस है; iPhone companion पर काम जारी है। इस गाइड में
+बताया गया है कि लोकल build का सेटअप कैसे करें, प्रोजेक्ट की जाँचें कैसे चलाएँ,
+और किसी विचार को merge हुए pull request तक कैसे पहुँचाएँ।
 
-Chipmunk स्वतंत्र रूप से विकसित होता है और इसका macOS ऐप सार्वजनिक preview के रूप
-में trusted-project मूल्यांकन के लिए उपलब्ध है, कोई qualified production release
-नहीं। नए योगदानकर्ताओं को लगातार बदलती codebase की अपेक्षा रखनी चाहिए, और बड़े
-rewrite की तुलना में छोटे, अच्छी तरह verify किए गए बदलावों को महत्व देना चाहिए।
+Chipmunk स्वतंत्र रूप से विकसित किया जा रहा है। इसका macOS ऐप भरोसेमंद
+प्रोजेक्ट में मूल्यांकन के लिए सार्वजनिक प्रीव्यू है, प्रोडक्शन के लिए सत्यापित
+रिलीज़ नहीं। नए योगदानकर्ता ध्यान रखें कि कोडबेस लगातार बदल रहा है। बड़े
+rewrite के बजाय छोटे, अच्छी तरह परखे गए बदलावों को प्राथमिकता दें।
 
 ## योगदान के तरीके
 
-- **दोहराए जाने योग्य समस्या बताएँ**, इसके लिए
-  [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md) इस्तेमाल करें।
-- **कोई फ़ीचर या सुधार सुझाएँ** किसी issue में, जिसमें प्रेरणा, अपेक्षित व्यवहार
-  और उसकी जाँच आप कैसे करेंगे, स्पष्ट हो।
-- **documentation सुधारें** `docs/` में, [यूज़र गाइड](../../../docs/User-guide.md)
-  में, या [README](README.md) में।
-- **code ठीक करें या लागू करें** native app, shared core, iPhone
-  companion, या सुरक्षित रखे गए Node/web prototype में।
+- **दोहराई जा सकने वाली समस्या बताएँ।** इसके लिए
+  [बग रिपोर्ट टेम्पलेट](../../../.github/ISSUE_TEMPLATE/bug_report.md) इस्तेमाल करें।
+- **नई सुविधा या सुधार सुझाएँ।** किसी issue में उसका मकसद, अपेक्षित व्यवहार
+  और उसे सत्यापित करने का तरीका बताएँ।
+- **दस्तावेज़ बेहतर बनाएँ।** `docs/`, [यूज़र गाइड](../../../docs/User-guide.md)
+  या [README](README.md) में सुधार करें।
+- **कोड ठीक करें या नई सुविधा लागू करें।** नैटिव ऐप, साझा core, iPhone companion
+  या संरक्षित Node/web प्रोटोटाइप में काम करें।
 
-बड़ा काम शुरू करने से पहले मौजूदा issues देखें ताकि duplicate न बनें, और
-[मौजूदा scope और बाकी qualification](../../../docs/Mac-roadmap-status.md) तथा
-[प्रगति और verification record](../../../V1_PROGRESS.md) देखें, जिससे आपका
-बदलाव मौजूदा roadmap को निशाना बनाए — किसी ऐसे हिस्से को नहीं जो आगे बढ़ चुका है।
+बड़ा काम शुरू करने से पहले मौजूदा issues देखें, ताकि एक ही समस्या के लिए
+दोबारा issue न बने। [मौजूदा दायरा और बाकी सत्यापन](../../../docs/Mac-roadmap-status.md)
+और [प्रगति व सत्यापन रिकॉर्ड](../../../V1_PROGRESS.md) भी देखें, ताकि आपका
+बदलाव पुराने हो चुके हिस्से के बजाय मौजूदा रोडमैप से मेल खाए।
 
 ## पूर्वापेक्षाएँ
 
-macOS ऐप के लिए परखा गया development setup यह है:
+macOS ऐप के विकास के लिए नीचे दिया गया सेटअप परखा गया है:
 
-- **Apple silicon Mac** जिसमें **full Xcode select हो** (Swift toolchain,
-  simulator और `xcodebuild` Xcode से आते हैं, केवल Command Line Tools से नहीं)।
-- **macOS 13.0** ऐप के न्यूनतम deployment target के रूप में। अलग-अलग features के
-  लिए ऊँची OS, hardware या connection शर्तें हैं — उदाहरण के लिए Apple
-  Intelligence के लिए macOS 26 या उसके बाद वाला eligible Mac चाहिए।
-- मूल Node/web prototype चलाने या परखने के लिए **Node.js 20 या नया**।
-- **Python 3** केवल वैकल्पिक tooling के लिए, जैसे isolated-Python runtime fetch
-  और build input manifest scripts।
+- **Apple silicon वाला Mac**, जिसमें **पूरा Xcode चुना गया हो**। Swift
+  toolchain, simulator और `xcodebuild` Xcode से मिलते हैं, अकेले Command Line
+  Tools से नहीं।
+- ऐप का न्यूनतम deployment target **macOS 13.0** है। अलग-अलग सुविधाओं के लिए
+  नए OS, उपयुक्त हार्डवेयर या कनेक्शन की शर्तें हो सकती हैं। उदाहरण के लिए
+  Apple Intelligence को macOS 26 या उसके बाद वाला योग्य Mac चाहिए।
+- मूल Node/web प्रोटोटाइप चलाने और परखने के लिए **Node.js 20 या उससे नया संस्करण**।
+- **Python 3** केवल वैकल्पिक टूल के लिए चाहिए, जैसे पृथक Python runtime
+  डाउनलोड करना और build input manifest स्क्रिप्ट।
 
-Windows और Linux application builds मौजूदा verified setup का हिस्सा नहीं हैं।
-shared core
-([आर्किटेक्चर](#आर्किटेक्चर-अवलोकन) देखें)
-इस तरह व्यवस्थित है कि भविष्य का shared C++ या Rust core मौजूदा Swift core के
-बगल बैठ सके या उसे UI छुए बिना बदल सके।
+Windows और Linux ऐप के build मौजूदा सत्यापित सेटअप का हिस्सा नहीं हैं।
+साझा core (देखें [आर्किटेक्चर](#आर्किटेक्चर-अवलोकन)) इस तरह व्यवस्थित है कि
+भविष्य का साझा C++ या Rust core UI बदले बिना मौजूदा Swift core के साथ काम कर
+सके या उसकी जगह ले सके।
 
 ## लोकल सेटअप
 
-organization repository clone करें और repository root से build करें:
+संगठन की repository क्लोन करें और उसके root से build चलाएँ:
 
 ```bash
 git clone https://github.com/ChipmunkLabs/chipmunk.git
@@ -64,192 +64,188 @@ CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-नई eligible profile उपलब्ध होने पर Apple के मुफ़्त on-device मॉडल को अपने आप
-चुनती है — किसी server, API key, account या cloud fallback के बिना। अपनी असली
-library के बजाय disposable library से शुरू करने के लिए (पहले चल रहा कोई
-Chipmunk process बंद करें):
+ज़रूरी शर्तें पूरी करने वाली नई प्रोफ़ाइल उपलब्ध होने पर Apple का मुफ़्त
+on-device मॉडल अपने आप चुन लेती है; इसके लिए सर्वर, API key, खाता या
+क्लाउड फ़ॉलबैक नहीं चाहिए। अपनी असली लाइब्रेरी के बजाय अस्थायी लाइब्रेरी से
+शुरू करने के लिए (पहले चल रहा Chipmunk process बंद करें):
 
 ```bash
-open -n .build/out/v1/Chipmunk.app --args --temporary-library
+open -n .build/out/Chipmunk.app --args --temporary-library
 ```
 
-Temporary mode ऐप का डेटा अलग रखता है; यह OS sandbox नहीं है।
+Temporary mode ऐप के डेटा को अलग रखता है; यह OS sandbox नहीं है।
 
-## build, run और test कमांड
+## बिल्ड, रन और टेस्ट कमांड
 
-नीचे के सभी कमांड repository root से चलते हैं।
+नीचे दिए गए सभी कमांड repository के root से चलाएँ।
 
-### native macOS ऐप
+### नैटिव macOS ऐप
 
 ```bash
-# Swift package compile करें और unit tests चलाएँ। design
-# comparison fixtures छोड़ना यूज़र गाइड और release
-# गाइड में दर्ज कमांडों से मेल खाता है।
+# Swift पैकेज कंपाइल करें और यूनिट टेस्ट चलाएँ। डिज़ाइन की तुलना
+# वाले फ़िक्स्चर को छोड़ना यूज़र गाइड और रिलीज़ गाइड में दिए कमांडों
+# से मेल खाता है।
 swift build
 swift test --skip ZZDesignCompareTests
 
-# release काम से पहले इस्तेमाल हुआ local qualification pass।
-# opt-in native layout और toolchain fixtures के लिए --help जोड़ें।
+# रिलीज़ के काम से पहले की लोकल सत्यापन जाँच।
+# वैकल्पिक नैटिव लेआउट और toolchain फ़िक्स्चर के लिए --help जोड़ें।
 bash Tools/qualify-local.sh
 
-# ad-hoc signing के साथ .app bundle build करें और उसे खोलें।
+# ad-hoc हस्ताक्षर के साथ .app bundle बनाएँ और खोलें।
 CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-`ChatViewModelOrchestrationTests` के कुछ streaming cases timing-sensitive हैं:
-इस गाइड के एक verification run में वे default parallel test execution के तहत
-"time out waiting" failures दे रहे थे, जबकि वही suite
-`swift test --no-parallel --filter ChatViewModelOrchestrationTests` से अपने
-सारे 58 cases पास कर रही थी। उस suite में timeout failures का समूह दिखे तो उन्हें
-regression मानने से पहले serially दोबारा चलाएँ।
+`ChatViewModelOrchestrationTests` में कुछ streaming टेस्ट समय के प्रति
+संवेदनशील हैं। इस गाइड के लिए किए गए एक सत्यापन रन में सामान्य समानांतर
+टेस्ट के दौरान "time out waiting" त्रुटियाँ मिलीं, लेकिन
+`swift test --no-parallel --filter ChatViewModelOrchestrationTests` से उसी
+suite के सभी 58 टेस्ट पास हुए। इस suite में एक साथ कई timeout दिखें तो
+उन्हें regression मानने से पहले क्रम से दोबारा चलाएँ।
 
-optimized release candidate में अतिरिक्त वैकल्पिक कदम जुड़ते हैं: pinned Python
-runtime लाना (`python3 Tools/IsolatedRunner/prepare-runtime.py
---fetch`), `make-app.sh release --candidate` से build करना, और
-`Tools/verify-candidate.sh` की जाँचें। ये platform और toolchain पर निर्भर हैं;
-[README क्विक स्टार्ट](README.md#क्विक-स्टार्ट) और
-[Mac release guide](../../../docs/Mac-release.md) पूरा क्रम दर्ज करते हैं।
+अनुकूलित रिलीज़ candidate के लिए कुछ अतिरिक्त वैकल्पिक चरण हैं: तय संस्करण
+का Python runtime डाउनलोड करना (`python3 Tools/IsolatedRunner/prepare-runtime.py
+--fetch`), `make-app.sh release --candidate` से build बनाना और
+`Tools/verify-candidate.sh` की जाँचें चलाना। ये चरण प्लेटफ़ॉर्म और toolchain
+पर निर्भर हैं; पूरा क्रम [README क्विक स्टार्ट](README.md#क्विक-स्टार्ट) और
+[Mac रिलीज़ गाइड](../../../docs/Mac-release.md) में दिया है।
 
 ### iPhone companion (वैकल्पिक)
 
-companion एक अलग Xcode project है। इसे unsigned compile करें और इसके
-simulator tests चलाएँ:
+iPhone companion एक अलग Xcode प्रोजेक्ट है। बिना हस्ताक्षर वाला build
+बनाएँ और simulator पर उसके टेस्ट चलाएँ:
 
 ```bash
 xcodebuild -project Phone/Chipmunk.xcodeproj \
   -scheme ChipmunkPhone -destination 'generic/platform=iOS' \
   CODE_SIGNING_ALLOWED=NO build
 
-# ज़रूरत हो तो install किए simulator का device name और OS रखें।
+# ज़रूरत हो तो इंस्टॉल किए simulator का डिवाइस नाम और OS बदलें।
 xcodebuild -project Phone/Chipmunk.xcodeproj \
   -scheme ChipmunkPhone -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -parallel-testing-enabled NO test
 ```
 
-विवरण के लिए [Phone/README.md](../../../Phone/README.md) देखें। Physical
-installation, signing और real-device pairing अलग, owner-approved कदम हैं।
+विवरण के लिए [Phone/README.md](../../../Phone/README.md) देखें। असली
+डिवाइस पर इंस्टॉलेशन, हस्ताक्षर और पेयरिंग के लिए मालिक की अलग अनुमति चाहिए।
 
 ### Node/web prototype (वैकल्पिक)
 
-मूल prototype सुरक्षित है और अब भी परखा जाता है:
+मूल प्रोटोटाइप को सुरक्षित रखा गया है और अब भी उसकी जाँच होती है:
 
 ```bash
 npm start   # loopback host चलाता है (node src/host.js)
 npm test    # node --test tests/ चलाता है
 ```
 
-prototype के testing notes
+प्रोटोटाइप की जाँच के नोट
 [यूज़र गाइड](../../../docs/User-guide.md#original-nodeweb-prototype) में हैं।
 
-### Continuous integration
+### निरंतर एकीकरण (CI)
 
-इस repository में भुगतान वाला CI नहीं है: verification locally चलता है, और वे
-वे workflows टाले जाते हैं जो भुगतान वाले GitHub-hosted runner शुल्क लाते हैं।
-संबंधित जाँचें अपनी मशीन पर चलाएँ और बताएँ कि कौन-सी पास हुईं।
+इस repository में भुगतान वाला CI नहीं है। सत्यापन लोकल रूप से होता है और
+GitHub-hosted runner का शुल्क लगाने वाले workflows नहीं चलाए जाते। ज़रूरी
+जाँचें अपनी मशीन पर चलाएँ और बताएँ कि कौन-सी पास हुईं।
 
 ## आर्किटेक्चर अवलोकन
 
-- **`Sources/ChipmunkCore/`** — platform-independent logic: मॉडल, local model
-  catalog, session store, और inference contracts। आज यह एक SwiftUI library
-  target है; इस तरह बनाया गया है कि कोई shared core (C++ या Rust, अभी भी खुला
-  फ़ैसला) UI छुए बिना इसके बगल में बैठ सके या इसे बदल सके।
-- **`Sources/ChipmunkApp/`** — केवल SwiftUI macOS interface, साथ में app
-  resources।
-- **`tests/ChipmunkCoreTests/`** और **`tests/ChipmunkAppTests/`** — core logic
-  और असली `ChatViewModel`, `SessionStoring`, तथा `OMLXClient` के रास्ते
+- **`Sources/ChipmunkCore/`** — प्लेटफ़ॉर्म से स्वतंत्र लॉजिक: मॉडल, लोकल मॉडल
+  कैटलॉग, सेशन स्टोर और inference contracts। अभी यह SwiftUI लाइब्रेरी target
+  है। भविष्य में कोई साझा core (C++ या Rust, फ़ैसला अभी खुला है) UI बदले बिना
+  इसके साथ काम कर सकेगा या इसकी जगह ले सकेगा।
+- **`Sources/ChipmunkApp/`** — सिर्फ़ SwiftUI का macOS इंटरफ़ेस और ऐप के संसाधन।
+- **`tests/ChipmunkCoreTests/`** और **`tests/ChipmunkAppTests/`** — core लॉजिक व
+  वास्तविक `ChatViewModel`, `SessionStoring` और `OMLXClient` के ज़रिए
   view-model orchestration के unit tests।
-- **`Phone/`** — iPhone companion Xcode project, जिसका अपना contract और
-  visual fixture tests `Phone/Tests/` के नीचे हैं।
-- **`src/`, `public/`, `tests/*.test.js`** — मूल Stage-0 Node/web prototype,
-  जान-बूझकर सुरक्षित। इसकी files और behavior migration की सूचना देते हैं; plan
-  पर बात किए बिना इन्हें हटाएँ या बदलें नहीं।
-- **`Tools/`** — build, signing, qualification और verification scripts (shell और
-  Python), जिनमें `make-app.sh`, `qualify-local.sh` और `verify-candidate.sh`
-  शामिल हैं।
-- **`docs/`** — गाइडें और records: [यूज़र गाइड](../../../docs/User-guide.md),
-  [release और rollback](../../../docs/Mac-release.md),
-  [roadmap status](../../../docs/Mac-roadmap-status.md),
-  [isolated Python](../../../docs/Isolated-Python.md), और बहुत कुछ।
-- **`.github/ISSUE_TEMPLATE/`** — [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md)।
+- **`Phone/`** — iPhone companion का Xcode प्रोजेक्ट; उसके अपने contract और
+  visual fixture tests `Phone/Tests/` में हैं।
+- **`src/`, `public/`, `tests/*.test.js`** — मूल Stage-0 Node/web प्रोटोटाइप,
+  जिसे जानबूझकर सुरक्षित रखा गया है। इसकी फ़ाइलें और व्यवहार migration में
+  मार्गदर्शन देते हैं। योजना पर चर्चा किए बिना इन्हें हटाएँ या बदलें नहीं।
+- **`Tools/`** — build, हस्ताक्षर, योग्यता परीक्षण और सत्यापन की shell व Python
+  स्क्रिप्ट, जिनमें `make-app.sh`, `qualify-local.sh` और `verify-candidate.sh` हैं।
+- **`docs/`** — गाइड और रिकॉर्ड: [यूज़र गाइड](../../../docs/User-guide.md),
+  [रिलीज़ और rollback](../../../docs/Mac-release.md),
+  [रोडमैप की स्थिति](../../../docs/Mac-roadmap-status.md),
+  [पृथक Python](../../../docs/Isolated-Python.md) व अन्य।
+- **`.github/ISSUE_TEMPLATE/`** — [बग रिपोर्ट टेम्पलेट](../../../.github/ISSUE_TEMPLATE/bug_report.md)।
 
-यह package Swift Package Manager से build होता है (कोई हाथ से बना `.xcodeproj`
-नहीं), ताकि ऐप `swift build` और
-`swift test` से headless रूप में build हो सके।
+पैकेज Swift Package Manager से बनता है, हाथ से तैयार `.xcodeproj` से नहीं।
+इसलिए ऐप को बिना GUI के `swift build` और `swift test` से बनाया और परखा
+जा सकता है।
 
-## कोडिंग conventions
+## कोडिंग के नियम
 
-- **छोटे, समीक्षा योग्य बदलाव।** प्रति pull request एक सार्थक बदलाव, साफ़ inputs
-  और acceptance criteria के साथ। एक बड़ा commit बनाने के बजाय feature branch पर
-  बार-बार commit करें।
-- **platform UI को shared logic से अलग रखें।** जो नई logic SwiftUI पर निर्भर नहीं
-  करती वह `ChipmunkCore` में जाए; `ChipmunkApp` को interface पर केंद्रित रखें।
-- **आसपास की शैली से मेल खाएँ।** Swift फ़ाइलें अपने क्षेत्र की मौजूदा naming और
-  organization रखती हैं; Node prototype अपनी सीधी ECMAScript module शैली रखता
-  है। Commit messages छोटे, imperative सारांश होते हैं, उदाहरण के लिए
-  "Fix workspace navigation" या "Add the Chip local chat prototype"।
-- **व्यवहार बदलने पर tests जोड़ें या बदलें।** Core और view-model tests `tests/`
-  के नीचे हैं; companion के अपने tests `Phone/Tests/` के नीचे हैं। व्यावहारिक हो
-  तो सामान्य user workflow से परखें।
-- **डेटा को repository के बाहर रखें।** session transcripts, personal chat data,
-  secrets, model files या library backups कभी commit न करें। runtime `/data/`
-  directory, `.build/`, और `node_modules/` Git-ignored हैं।
-- **प्रमाण को sanitized रखें।** issues और comments में नाम, paths, email
-  addresses, account जानकारी, credentials, pairing codes और निजी repository
-  विवरण हटाएँ। जहाँ हो सके कल्पित text और disposable project इस्तेमाल करें।
-- **ईमानदारी से बताएँ।** कोई test, build या verification पास हुआ तभी कहें जब वह
-  चला हो और पास हुआ हो; जिन जाँचें आपने असल में चलाईं और जो अभी भी unverified
-  हैं, दोनों के नाम लें।
+- **छोटे, समीक्षा योग्य बदलाव।** हर pull request में एक सार्थक बदलाव, स्पष्ट
+  इनपुट और स्वीकृति की शर्तें रखें। एक बड़ा commit बनाने के बजाय feature
+  branch पर समय-समय पर छोटे commits करें।
+- **प्लेटफ़ॉर्म UI को साझा लॉजिक से अलग रखें।** SwiftUI पर निर्भर न होने वाला
+  नया लॉजिक `ChipmunkCore` में रखें; `ChipmunkApp` इंटरफ़ेस पर केंद्रित रहे।
+- **मौजूदा शैली अपनाएँ।** Swift फ़ाइलों के नाम और संगठन उसी क्षेत्र की शैली
+  के अनुरूप हों। Node प्रोटोटाइप की सीधी ECMAScript module शैली बनाए रखें।
+  Commit message छोटे और क्रियात्मक हों, जैसे "Fix workspace navigation" या
+  "Add the Chip local chat prototype"।
+- **व्यवहार बदलने पर टेस्ट जोड़ें या अपडेट करें।** Core व view-model टेस्ट
+  `tests/` में, companion के टेस्ट `Phone/Tests/` में हैं। जहाँ व्यावहारिक हो
+  वहाँ सामान्य यूज़र कार्यप्रवाह से टेस्ट करें।
+- **निजी डेटा repository से बाहर रखें।** सेशन ट्रांसक्रिप्ट, निजी चैट डेटा,
+  secrets, मॉडल फ़ाइलें या लाइब्रेरी के बैकअप कभी commit न करें। Runtime का
+  `/data/` डायरेक्ट्री, `.build/` और `node_modules/` Git में ignore किए गए हैं।
+- **प्रमाण से संवेदनशील जानकारी हटाएँ।** Issues व comments से नाम, पाथ,
+  ईमेल पते, खाता जानकारी, credentials, पेयरिंग कोड और निजी repository के
+  विवरण हटाएँ। जहाँ संभव हो, काल्पनिक टेक्स्ट और अस्थायी प्रोजेक्ट इस्तेमाल करें।
+- **ईमानदारी से रिपोर्ट करें।** टेस्ट, build या सत्यापन के पास होने का दावा तभी
+  करें जब वह चला हो और पास हुआ हो। वास्तव में चलाई गई जाँचें और बाकी अपुष्ट
+  जाँचें दोनों बताएँ।
 
-## branch और pull request workflow
+## Branch और pull request का कार्यप्रवाह
 
-सभी बदलाव pull requests से `main` तक पहुँचते हैं: repository की
-**Protect Main** ruleset हर बदलाव के लिए default branch पर PR माँगती है और वहाँ
-branch deletion तथा force pushes रोकती है।
+हर बदलाव pull request के ज़रिए `main` तक पहुँचता है। Repository का
+**Protect Main** ruleset डिफ़ॉल्ट branch में हर बदलाव के लिए PR अनिवार्य
+करता है और वहाँ branch deletion व force push रोकता है।
 
-1. **कोई issue खोलें या खोजें।** Bug reports के लिए
-   [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md) इस्तेमाल
-   होता है; feature proposals सादे issues हो सकते हैं, जिनमें प्रेरणा, अपेक्षित
-   व्यवहार और verification स्पष्ट हो।
-2. **साफ़ नाम वाली branch** `main` से बनाएँ, जैसे `local-chat`, `session-menu`,
-   या `fix-streaming`। `main` पर सीधे काम कभी न करें।
-3. **छोटे, सार्थक commits** करें, हर staged diff देखें और संबंधित जाँचें locally
-   चलाएँ (`swift test`, `npm test`, या वे tool scripts जिन पर आपने काम किया
-   है)।
-4. **pull request खोलें** `main` के विरुद्ध, जिसमें बदलाव, आपकी चलाई गई
-   verification और बची हुई सीमाएँ स्पष्ट हों। issue को `Fixes #123` जैसे closing
-   keyword से reference करें जब PR उसे पूरा हल करे; issue तभी बंद होता है जब वह
-   reference default branch पर पहुँचे।
-5. **समीक्षा।** owner PRs की समीक्षा करता है और `main` में merge करता है। पहले के
-   बाद approved branch पर pushes सामान्य हैं; force pushes के लिए स्पष्ट approval
-   चाहिए। संबंधित threads में review feedback पर जवाब देते रहें।
+1. **Issue खोलें या मौजूदा issue खोजें।** बग के लिए
+   [बग रिपोर्ट टेम्पलेट](../../../.github/ISSUE_TEMPLATE/bug_report.md) इस्तेमाल
+   करें। नई सुविधा के लिए सामान्य issue में मकसद, अपेक्षित व्यवहार और सत्यापन
+   का तरीका लिखा जा सकता है।
+2. **स्पष्ट नाम वाली branch बनाएँ।** इसे `main` से बनाएँ, जैसे `local-chat`,
+   `session-menu` या `fix-streaming`। सीधे `main` पर कभी काम न करें।
+3. **छोटे, सार्थक commits करें।** हर staged diff देखें और ज़रूरी जाँचें लोकल
+   मशीन पर चलाएँ (`swift test`, `npm test` या बदली गई टूल स्क्रिप्ट)।
+4. **`main` के लिए pull request खोलें।** बदलाव, वास्तव में चलाए गए सत्यापन और
+   बची सीमाएँ बताएँ। PR issue को पूरी तरह हल करता है तो `Fixes #123` जैसे
+   closing keyword से issue का संदर्भ दें। issue तभी बंद होता है जब वह संदर्भ
+   डिफ़ॉल्ट branch में पहुँचता है।
+5. **समीक्षा।** मालिक PR की समीक्षा करके उसे `main` में merge करते हैं। मंज़ूर
+   branch में पहले push के बाद सामान्य pushes किए जा सकते हैं। force push के
+   लिए स्पष्ट मंज़ूरी चाहिए। संबंधित threads में समीक्षा के सुझावों पर जवाब देते
+   रहें।
 
-## security और निजता रिपोर्टिंग
+## सुरक्षा और निजता संबंधी समस्याएँ बताना
 
-Chipmunk personal data locally रखता है: कोई credentials, transcripts या pairing
-codes सार्वजनिक issues, commits या test fixtures में नहीं रहते। संभावित
-security या निजता समस्याओं के लिए owner से निजी तौर पर संपर्क करें (जैसा
-[bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md) सुझाता है),
-पूरे सार्वजनिक issue में विवरण डालने से बेहतर।
+Chipmunk निजी डेटा लोकल रखता है। सार्वजनिक issues, commits या टेस्ट फ़िक्स्चर
+में credentials, बातचीत के ट्रांसक्रिप्ट या पेयरिंग कोड न डालें। सुरक्षा या
+निजता की संभावित समस्या हो तो पूरे विवरण वाला सार्वजनिक issue खोलने के बजाय
+मालिक से निजी तौर पर संपर्क करें, जैसा
+[बग रिपोर्ट टेम्पलेट](../../../.github/ISSUE_TEMPLATE/bug_report.md) सुझाता है।
 
 ## AI योगदान
 
-AI tools विकास में मदद कर सकते हैं। जब आप AI assistant के साथ योगदान करें:
+AI टूल विकास में मदद कर सकते हैं। AI सहायक के साथ योगदान देते समय:
 
-- **हर दावे की जाँच करें जो assistant करे।** build, tests और user workflow
-  चलाएँ, और PR description में असली नतीजे बताएँ।
-- **बदलावों को समीक्षा योग्य रखें।** एक बड़ी generation के बजाय साफ़ inputs और
-  acceptance criteria वाले छोटे टुकड़े माँगें।
-- **श्रेय।** AI योगदान को co-author credit से ही स्वीकार किया जाता है, और वह तभी
-  जब maintainer स्पष्ट रूप से माँगे; योगदानकर्ताओं को default में co-author credit
-  नहीं जोड़ना चाहिए। पूरा विवरण README के
-  [विकास में श्रेय](README.md#विकास-में-श्रेय) हिस्से में देखें।
+- **सहायक के हर दावे की पुष्टि करें।** Build, टेस्ट और यूज़र कार्यप्रवाह चलाएँ
+  और PR विवरण में वास्तविक नतीजे बताएँ।
+- **बदलावों को समीक्षा योग्य रखें।** एक साथ बहुत सारा कोड बनवाने के बजाय
+  स्पष्ट इनपुट और स्वीकृति की शर्तों वाले छोटे हिस्से माँगें।
+- **श्रेय।** अनुरक्षक के स्पष्ट अनुरोध पर ही AI योगदान के लिए co-author credit
+  दिया जाता है; योगदानकर्ता इसे डिफ़ॉल्ट रूप से न जोड़ें। पूरा विवरण README
+  के [विकास में श्रेय](README.md#विकास-में-श्रेय) खंड में है।
 
 ## लाइसेंस
 
-योगदान करके आप सहमत होते हैं कि आपके योगदान project के उसी
-[MIT License](../../../LICENSE) के नीचे licensed माने जाएँगे, जिस license के नीचे
-यह project है।
+योगदान देकर आप सहमत होते हैं कि आपका योगदान भी प्रोजेक्ट के
+[MIT License](../../../LICENSE) के अंतर्गत लाइसेंस होगा।
 
 ## आगे कहाँ जाएँ
 
@@ -262,4 +258,4 @@ AI tools विकास में मदद कर सकते हैं। �
 - [Release notes](../../../docs/Release-notes-1.0.0.md) — 1.0.0 preview का
   scope।
 
-<sub>अंग्रेज़ी source commit <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a> से अनूदित; अंग्रेज़ी दस्तावेज़ ही canonical हैं।</sub>
+<sub>मूल अंग्रेज़ी commit <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a> से अनूदित; अंग्रेज़ी दस्तावेज़ ही प्रामाणिक संदर्भ हैं।</sub>

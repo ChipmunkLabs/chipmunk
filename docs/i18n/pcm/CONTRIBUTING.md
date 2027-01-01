@@ -1,55 +1,57 @@
 <p align="center"><a href="README.md">README</a> · <a href="../../../README.md">English</a> · <a href="../README.md">Index</a></p>
 
-# Contribut to Chipmunk
+# How you fit contribute to Chipmunk
 
-Thank you say you get interest for Chipmunk — one AI workspace wey dey put
-local first for macOS, plus iPhone companion wey dey come. Dis guide go explain
-how to set up one local build, run the check of the project, and carry one
-change from idea go one merged pull request.
+Thank you as you show interest for Chipmunk — AI workspace wey put local
+processing first for macOS, plus iPhone companion wey we still dey develop.
+Dis guide show you how to set up local build, run project checks, and carry
+your idea reach pull request wey don merge.
 
-Dem dey develop Chipmunk independently and e macOS app dey available as one
-public preview so trusted-project evaluation dey happen, no be one qualified
-production release. New contributor should expect one codebase wey dey evolve
-for active state, and value small change wey well verify pass big rewrite.
+Dem dey develop Chipmunk independently. The macOS app dey available as public
+preview make owners fit evaluate am with projects wey dem trust. E never be
+production release wey pass all qualification checks. If you wan contribute,
+bear in mind say the code still dey change. Small changes wey you don verify
+well better pass big rewrites.
 
-## Ways make you contribut
+## Ways you fit contribute
 
-- **Report one problem wey you fit reproduce** using the
+- **Report problem wey you fit reproduce** with the
   [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md).
-- **Propose one feature or improvement** for one issue wey dey describe the
-  motivation, the expected behavior, and how you go verify am.
-- **Improve documentation** inside `docs/`, the [user guide](../../../docs/User-guide.md),
+- **Suggest feature or improvement** for an issue. Explain why you want am,
+  how e suppose work, and how you go verify am.
+- **Improve documentation** for `docs/`, the [user guide](../../../docs/User-guide.md),
   or the [README](README.md).
-- **Fix or implement code** for the native app, the shared core, the iPhone
-  companion, or the preserved Node/web prototype.
+- **Fix or add code** for the native app, shared core, iPhone companion,
+  or the original Node/web prototype wey dem keep.
 
-Before you start substantial work, check existing issue make you no create
-duplicate, and look the [current scope and remaining qualification](../../../docs/Mac-roadmap-status.md)
-and the [progress and verification record](../../../V1_PROGRESS.md) make your
-change target the current roadmap no be one area wey don move.
+Before you start serious work, check existing issues make you no duplicate
+work wey another person don do. See the
+[current scope and remaining qualification](../../../docs/Mac-roadmap-status.md)
+and [progress and verification record](../../../V1_PROGRESS.md) make your
+change follow the current roadmap, no be area wey don change since.
 
 ## Wetin you need
 
-The tested development setup for the macOS app na:
+Na dis development setup dem don test for the macOS app:
 
-- One **Apple silicon Mac** with **full Xcode selected** (the Swift toolchain,
-  simulator, and `xcodebuild` dey come from Xcode, no be the Command Line Tools
-  alone).
-- **macOS 13.0** as the minimum deployment target for the app. Individual
-  feature get higher OS, hardware, or connection requirement — for example,
-  Apple Intelligence need one eligible Mac for macOS 26 or above.
-- **Node.js 20 or newer** make you run or test the original Node/web prototype.
-- **Python 3** only for optional tooling, like the isolated-Python runtime fetch
-  and the build input manifest script.
+- **Apple silicon Mac** wey you don select **full Xcode** for am. Swift
+  toolchain, simulator, and `xcodebuild` come from Xcode, no be just Command
+  Line Tools.
+- **macOS 13.0** na the minimum deployment target for the app. Some features
+  need higher OS version, particular hardware or connection. For example,
+  Apple Intelligence need eligible Mac wey dey run macOS 26 or newer.
+- **Node.js 20 or newer** to run or test the original Node/web prototype.
+- **Python 3** only for optional tools, like to fetch the isolated-Python
+  runtime and run the build input manifest scripts.
 
-Windows and Linux application build no part of the current verified setup. The
-shared core (see [Architecture](#architecture-overview)) dey organize am such
-that one future shared C++ or Rust core fit sit beside am or replace the
-current Swift core without touch the UI.
+Windows and Linux app builds no dey among the setups wey dem don verify.
+Dem arrange the shared core (see [Architecture](#architecture-overview)) so
+C++ or Rust shared core for future fit sit beside the current Swift core or
+replace am without change the UI.
 
 ## Local setup
 
-Clone the organization repository and build from the repository root:
+Clone the organization repository, then build from the repository root:
 
 ```bash
 git clone https://github.com/ChipmunkLabs/chipmunk.git
@@ -57,211 +59,212 @@ cd chipmunk
 swift build
 ```
 
-Then run the app:
+After that, run the app:
 
 ```bash
 CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-Fresh eligible profile go automatically select Apple free on-device model wen
-e dey available, without server, API key, account, or cloud fallback. Make you
-start with one disposable library instead of your real one (quit any existing
-Chipmunk process first):
+If new profile qualify, e go choose Apple's free on-device model by e self
+when the model dey available. E no need server, API key, account or cloud
+fallback. To start with temporary library instead of your real one, first
+quit any Chipmunk process wey dey run:
 
 ```bash
-open -n .build/out/v1/Chipmunk.app --args --temporary-library
+open -n .build/out/Chipmunk.app --args --temporary-library
 ```
 
-Temporary mode go separate app data; e no be one OS sandbox.
+Temporary mode separate app data; e no be OS sandbox.
 
 ## Command for build, run and test
 
-All command below dey run from the repository root.
+Run all these commands from the repository root.
 
 ### Native macOS app
 
 ```bash
-# Compile the Swift package and run the unit test. Skipping the design
-# comparison fixture match the documented command for the user guide
-# and the release guide.
+# Compile the Swift package and run the unit tests. Skipping the design
+# comparison fixtures matches the documented commands in the user guide
+# and release guide.
 swift build
 swift test --skip ZZDesignCompareTests
 
-# The local qualification pass wey dem use before release work.
-# Add --help for opt-in native layout and toolchain fixture.
+# The local qualification pass used before release work.
+# Add --help for opt-in native layout and toolchain fixtures.
 bash Tools/qualify-local.sh
 
-# Build the .app bundle with ad-hoc signing and open am.
+# Build the .app bundle with ad-hoc signing and open it.
 CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-Some streaming case inside `ChatViewModelOrchestrationTests` dey timing-sensitive:
-for one verification run of dis guide, dem report "time out waiting" failure
-under the default parallel test execution, while the same suite pass all 58 of
-e case with `swift test --no-parallel --filter ChatViewModelOrchestrationTests`.
-Wen you see one cluster of timeout failure for that suite, re-run am serially
-before you treat am as regression.
+Some streaming cases for `ChatViewModelOrchestrationTests` depend on timing.
+When dem verify dis guide, dem fail with "time out waiting" under default
+parallel testing. But all 58 cases for the same test suite pass with
+`swift test --no-parallel --filter ChatViewModelOrchestrationTests`. If you see
+plenty timeout failures for that suite, run am again one after another
+before you call am regression.
 
-The optimized release candidate involve additional optional step: fetching the
-pinned Python runtime (`python3 Tools/IsolatedRunner/prepare-runtime.py
---fetch`), building with `make-app.sh release --candidate`, and the
-`Tools/verify-candidate.sh` check. Dis dey depend on platform and toolchain;
-the [README quick start](README.md#kwik-start) and the
-[Mac release guide](../../../docs/Mac-release.md) document the full sequence.
+The optimized release candidate get extra optional steps: fetch the pinned
+Python runtime (`python3 Tools/IsolatedRunner/prepare-runtime.py
+--fetch`), build with `make-app.sh release --candidate`, and run
+`Tools/verify-candidate.sh` checks. The steps depend on platform and toolchain.
+See the full sequence for [README quick start](README.md#kwik-start) and the
+[Mac release guide](../../../docs/Mac-release.md).
 
 ### iPhone companion (optional)
 
-The companion na separate Xcode project. Compile am unsigned and run e
-simulator test:
+The companion na separate Xcode project. Compile am without signing, then run
+the simulator tests:
 
 ```bash
 xcodebuild -project Phone/Chipmunk.xcodeproj \
   -scheme ChipmunkPhone -destination 'generic/platform=iOS' \
   CODE_SIGNING_ALLOWED=NO build
 
-# Substitute the device name and OS of one installed simulator if e need am.
+# Substitute an installed simulator's device name and OS if necessary.
 xcodebuild -project Phone/Chipmunk.xcodeproj \
   -scheme ChipmunkPhone -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -parallel-testing-enabled NO test
 ```
 
-See [Phone/README.md](../../../Phone/README.md) for detail. Physical
-installation, signing, and real-device pairing still na separate
-owner-approved step.
+See [Phone/README.md](../../../Phone/README.md) for more information.
+Installation for physical phone, signing and pairing real devices still need
+the owner's approval separately.
 
 ### Node/web prototype (optional)
 
-Dem preserve the original prototype and dem still dey test am:
+Dem keep the original prototype, and dem still dey test am:
 
 ```bash
-npm start   # e go run the loopback host (node src/host.js)
-npm test    # e go run node --test tests/
+npm start   # runs the loopback host (node src/host.js)
+npm test    # runs node --test tests/
 ```
 
-Testing note for the prototype dey inside the
+The notes on how to test the prototype dey for the
 [user guide](../../../docs/User-guide.md#original-nodeweb-prototype).
 
 ### Continuous integration
 
-There no paid CI for dis repository: verification dey run for local, and dem
-avoid workflow wey go incur paid GitHub-hosted runner charge. Run the relevant
-check for your machine and report which one pass.
+No paid CI dey for dis repository. Verification dey run locally; dem avoid
+workflows wey go cost money for GitHub-hosted runners. Run the relevant checks
+for your machine and report which ones pass.
 
 ## Architecture overview
 
-- **`Sources/ChipmunkCore/`** — platform-independent logic: model, the local
-  model catalog, session store, and inference contract. Today e na one SwiftUI
-  library target; dem design am such that one shared core (C++ or Rust, still
-  one open decision) fit sit beside am or replace am without touch the UI.
-- **`Sources/ChipmunkApp/`** — the SwiftUI macOS interface only, plus app
-  resource.
-- **`tests/ChipmunkCoreTests/`** and **`tests/ChipmunkAppTests/`** — unit test
-  for the core logic and view-model orchestration through the real
+- **`Sources/ChipmunkCore/`** — logic wey no depend on platform: models, the
+  local model catalog, session store, and inference contracts. Today na
+  SwiftUI library target; dem design am so shared core (C++ or Rust, decision
+  still open) fit sit beside am or replace am without change the UI.
+- **`Sources/ChipmunkApp/`** — just the SwiftUI macOS interface and app
+  resources.
+- **`tests/ChipmunkCoreTests/`** and **`tests/ChipmunkAppTests/`** — unit tests
+  for the core logic and orchestration of view-models through the real
   `ChatViewModel`, `SessionStoring`, and `OMLXClient`.
-- **`Phone/`** — the iPhone companion Xcode project with e own contract and
-  visual fixture test inside `Phone/Tests/`.
+- **`Phone/`** — Xcode project for the iPhone companion, with e own contract
+  and visual fixture tests for `Phone/Tests/`.
 - **`src/`, `public/`, `tests/*.test.js`** — the original Stage-0 Node/web
-  prototype wey dem deliberately preserve. E file and behavior dey inform the
-  migration; make you no delete or replace dem without discuss the plan.
-- **`Tools/`** — build, signing, qualification, and verification script (shell
-  and Python), including `make-app.sh`, `qualify-local.sh`, and
+  prototype wey dem keep on purpose. The files and behavior help guide the
+  migration. No delete or replace them without discussion of the plan.
+- **`Tools/`** — scripts for build, signing, qualification, and verification
+  (shell and Python), including `make-app.sh`, `qualify-local.sh`, and
   `verify-candidate.sh`.
-- **`docs/`** — guide and record: the [user guide](../../../docs/User-guide.md),
+- **`docs/`** — guides and records, including the
+  [user guide](../../../docs/User-guide.md),
   [release and rollback](../../../docs/Mac-release.md),
-  [roadmap status](../../../docs/Mac-roadmap-status.md),
-  [isolated Python](../../../docs/Isolated-Python.md), and more.
+  [roadmap status](../../../docs/Mac-roadmap-status.md), and
+  [isolated Python](../../../docs/Isolated-Python.md).
 - **`.github/ISSUE_TEMPLATE/`** — the [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md).
 
-Dem build the package with Swift Package Manager (no be hand-made
-`.xcodeproj`) so the app fit build headlessly with `swift build` and
-`swift test`.
+Dem build the package with Swift Package Manager, no be `.xcodeproj` wey
+dem make by hand. So you fit build the app without open graphical interface,
+with `swift build` and `swift test`.
 
 ## Coding convention
 
-- **Small, reviewable change.** One meaningful change per pull request, with
-  clear input and acceptance criteria. Commit frequently for the feature branch
-  instead of produce one big commit.
-- **Keep platform UI separate from shared logic.** New logic wey no depend on
-  SwiftUI belong for `ChipmunkCore`; keep `ChipmunkApp` focus on the interface.
-- **Match the surrounding style.** Swift file dey use the existing naming and
-  organization of dem area; the Node prototype keep e plain ECMAScript module
-  style. Commit message na short imperative summary, for example
-  "Fix workspace navigation" or "Add the Chip local chat prototype".
-- **Add or update test with behavior change.** Core and view-model test dey
-  inside `tests/`; the companion get e own test inside `Phone/Tests/`.
-  Test through the normal user workflow wen e practical.
-- **Keep data outside the repository.** Never commit session transcript,
-  personal chat data, secret, model file, or library backup. The runtime
-  `/data/` directory, `.build/`, and `node_modules/` na Git-ignored.
-- **Sanitize evidence.** For issue and comment, remove name, path, email
-  address, account information, credential, pairing code, and private repository
-  detail. Use invented text and one disposable project whenever e possible.
-- **Report honestly.** Make you no claim say one test, build, or verification
-  pass unless e run and e pass; name the check wey you actually run and any wey
-  still remain unverified.
+- **Make small changes wey easy to review.** One meaningful change for each
+  pull request, with clear inputs and acceptance criteria. Commit regularly
+  for your feature branch instead of making one big commit.
+- **Keep platform UI separate from shared logic.** Put new logic wey no
+  depend on SwiftUI for `ChipmunkCore`; leave `ChipmunkApp` to handle the
+  interface.
+- **Follow the style wey dey there already.** Swift files follow the naming
+  and organization for their own area; the Node prototype keep e plain
+  ECMAScript module style. Make commit messages short, with action first,
+  like "Fix workspace navigation" or "Add the Chip local chat prototype".
+- **Add or update tests when behavior change.** Core and view-model tests
+  dey for `tests/`; the companion get e own tests for `Phone/Tests/`.
+  Test through the normal user workflow when you fit.
+- **Keep data comot for the repository.** Never commit session transcripts,
+  personal chat data, secrets, model files or library backups. Git dey
+  ignore the runtime directories `/data/`, `.build/`, and `node_modules/`.
+- **Remove private details from evidence.** For issues and comments, remove
+  names, paths, email addresses, account information, credentials, pairing
+  codes, and private repository details. Use text wey you make up and
+  temporary project whenever you fit.
+- **Report honestly.** No claim say test, build or verification pass unless
+  e actually run and pass. Name the checks wey you run and the ones wey you
+  never verify.
 
 ## Branch and PR workflow
 
-All change reach `main` through pull request: the **Protect Main** ruleset of
-the repository require one PR for every change to the default branch and e
-block branch deletion and force push there.
+All changes reach `main` through pull requests. The repository get ruleset
+**Protect Main** wey require PR for every change to the default branch and
+block branch deletion and force pushes there.
 
-1. **Open or find one issue.** Bug report dey use the
-   [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md); feature
-   proposal fit be plain issue wey dey describe motivation, expected behavior,
-   and verification.
-2. **Create one clearly named branch** off `main`, like `local-chat`,
-   `session-menu`, or `fix-streaming`. Never work directly on `main`.
-3. **Make small, meaningful commit**, inspecting each staged diff and
-   running relevant check for local (`swift test`, `npm test`, or the tool
-   script wey you touch).
-4. **Open one pull request** against `main` wey dey describe the change, the
-   verification wey you run, and any remaining limitation. Reference the issue
-   with one closing keyword like `Fixes #123` wen the PR fully resolve am; the
-   issue close only wen that reference land for the default branch.
-5. **Review.** The owner review and merge PR into `main`. Push to one approved
-   branch after the first na routine; force push need explicit approval. Keep
-   dey respond to review feedback inside the relevant thread.
+1. **Open or find issue.** Use the
+   [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md) to
+   report bugs. For feature proposal, normal issue fit describe why you want
+   am, how e suppose work, and how you go verify am.
+2. **Create branch with clear name** from `main`, like `local-chat`,
+   `session-menu`, or `fix-streaming`. No ever work directly for `main`.
+3. **Make small, meaningful commits.** Inspect each staged diff and run
+   relevant checks locally (`swift test`, `npm test`, or tool scripts wey you
+   change).
+4. **Open pull request** against `main`. Describe the change, verification
+   wey you run, and any limitations wey remain. If the PR solve the issue
+   completely, reference am with closing keyword like `Fixes #123`. The
+   issue go close only when that reference enter the default branch.
+5. **Review.** Na the owner dey review and merge PRs into `main`.
+   After first push, normal push to approved branch na routine; force push
+   needs explicit approval. Keep answering review feedback for the relevant
+   threads.
 
 ## Report for security and privacy
 
-Chipmunk keep personal data for local: no credential, transcript, or pairing
-code belong for public issue, commit, or test fixture. For possible security or
-privacy problem, contact the owner privately (as the
-[bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md) suggest)
-rather than open one fully public issue with the detail.
+Chipmunk keep personal data locally. Credentials, transcripts and pairing
+codes no suppose enter public issues, commits or test fixtures. If you see
+possible security or privacy issue, contact the owner privately, as the
+[bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md) suggest,
+instead of sharing the details for public issue.
 
 ## AI contribution
 
-AI tool fit help with development. Wen you contribut with one AI assistant:
+AI tools fit help with development. When you contribute with AI assistant:
 
-- **Verify everything wey the assistant claim.** Run the build, the test, and
-  the user workflow, and report actual result for the PR description.
-- **Keep change reviewable.** Ask for small piece with clear input and
-  acceptance criteria instead of one big generation.
-- **Attribution.** Dem acknowledge AI contribution through co-author credit
-  only wen the maintainer explicitly request am; contributor should no add
-  co-author credit by default. See the [Development attribution](README.md#who-did-dis-development)
-  section of the README for the full statement.
+- **Verify everything wey the assistant claim.** Run build, tests and the
+  user workflow, then report the real results for the PR description.
+- **Make your changes easy to review.** Ask for small pieces with clear
+  inputs and acceptance criteria instead of asking for one big generation.
+- **Attribution.** AI contributions get co-author credit only if maintainer
+  request am explicitly; contributors no suppose add co-author credit by
+  default. See [Development attribution](README.md#who-did-dis-development)
+  for the full statement.
 
 ## License
 
-Wen you contribut, you agree say dem license your contribution under the
+As you contribute, you agree say your contributions go dey under the
 [MIT License](../../../LICENSE), the same license as the project.
 
 ## Where to go next
 
-- [README](README.md) — feature, quick start, model choice, and
-  privacy.
-- [User guide](../../../docs/User-guide.md) — everyday usage, including the
+- [README](README.md) — features, quick start, model choices, and privacy.
+- [User guide](../../../docs/User-guide.md) — how to use am every day, plus the
   original prototype.
-- [Mac roadmap status](../../../docs/Mac-roadmap-status.md) — current scope and
-  remaining qualification.
-- [V1_PROGRESS.md](../../../V1_PROGRESS.md) — the development and verification
-  log.
-- [Release notes](../../../docs/Release-notes-1.0.0.md) — the 1.0.0 preview
-  scope.
+- [Mac roadmap status](../../../docs/Mac-roadmap-status.md) — current scope
+  and qualification checks wey remain.
+- [V1_PROGRESS.md](../../../V1_PROGRESS.md) — development and verification log.
+- [Release notes](../../../docs/Release-notes-1.0.0.md) — scope of 1.0.0 preview.
 
-<sub>Dem translate dis document from the English source commit <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a>; the English document na e canonical. Dis translation dey still wait native speaker review am.</sub>
+<sub>Dem translate dis document from the English source commit <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a>. Na the English document be the official source. Dis translation still dey wait for native-speaker review.</sub>

@@ -2,17 +2,17 @@
 
 # Beitragen zu Chipmunk
 
-Danke für dein Interesse an Chipmunk — einem KI-Arbeitsbereich für macOS mit
-Local-first-Ansatz und einer iPhone-Companion-App in Entwicklung. Dieser
-Guide erklärt, wie man ein lokales Build einrichtet, die Prüfungen des
-Projekts ausführt und eine Änderung von einer Idee bis zu einem gemergten
-Pull Request bringt.
+Vielen Dank für dein Interesse an Chipmunk — einem lokal ausgerichteten
+KI-Arbeitsbereich für macOS mit einer Begleit-App für das iPhone in Entwicklung.
+Diese Anleitung erklärt, wie du einen lokalen Build einrichtest, die Prüfungen des
+Projekts ausführst und eine Änderung von der Idee bis zum zusammengeführten Pull
+Request begleitest.
 
 Chipmunk wird unabhängig entwickelt und seine macOS-App ist als öffentliche
-Vorschau zur Evaluation vertrauenswürdiger Projekte verfügbar, nicht als
-qualifizierte Produktionsversion. Neue Beitragende sollten mit einem
-Codebasis in aktiver Evolution rechnen und kleine, gut verifizierte
-Änderungen größeren Rewrites vorziehen.
+Vorschau für die Erprobung in vertrauenswürdigen Projekten verfügbar, nicht als
+qualifizierte Produktionsversion. Neue Beitragende sollten mit einer sich aktiv
+weiterentwickelnden Codebasis rechnen und kleine, gut verifizierte Änderungen
+größeren Neufassungen vorziehen.
 
 ## Möglichkeiten beizutragen
 
@@ -21,41 +21,41 @@ Codebasis in aktiver Evolution rechnen und kleine, gut verifizierte
   Motivation, erwartetes Verhalten und deine Verifizierung beschreibt.
 - **Verbessere die Dokumentation** in `docs/`, dem [Benutzerhandbuch](../../../docs/User-guide.md)
   oder dem [README](README.md).
-- **Fixe oder implementiere Code** in der nativen App, dem gemeinsamen Kern,
-  dem iPhone-Companion oder dem bewahrten Node/web-Prototyp.
+- **Korrigiere oder implementiere Code** in der nativen App, dem gemeinsamen Kern,
+  dem iPhone-Companion oder dem erhaltenen Node/web-Prototyp.
 
-Kontrolliere vor dem Start einer substanziellen Arbeit vorhandene Issues, um
-Duplikate zu vermeiden, und sieh dir den [aktuellen Umfang und die
-ausstehende Qualifizierung](../../../docs/Mac-roadmap-status.md) und die
-[Fortschritts- und Verifizierungsaufzeichnung](../../../V1_PROGRESS.md) an,
-damit deine Änderung die aktuelle Roadmap trifft statt ein Bereich, der sich
-bewegt hat.
+Prüfe vor umfangreicheren Änderungen vorhandene Issues, um Duplikate zu vermeiden,
+und sieh dir den [aktuellen Umfang und die ausstehende
+Qualifizierung](../../../docs/Mac-roadmap-status.md) und das [Fortschritts- und
+Prüfprotokoll](../../../V1_PROGRESS.md) an, damit deine Änderung zur aktuellen
+Roadmap passt und nicht einen bereits veränderten Bereich betrifft.
 
 ## Voraussetzungen
 
 Das getestete Entwicklungs-Setup für die macOS-App ist:
 
-- Ein **Apple-silicon-Mac** mit **vollständig ausgewähltem Xcode** (die
+- Ein **Mac mit Apple silicon** mit **vollständigem Xcode als aktiver Entwicklerumgebung** (die
   Swift-Toolchain, der Simulator und `xcodebuild` kommen von Xcode, nicht
   nur von den Command Line Tools).
 - **macOS 13.0** als minimales Deployment-Ziel der App. Einzelne Funktionen
-  haben höhere OS-, Hardware- oder Verbindungsanforderungen — zum Beispiel
-  erfordert Apple Intelligence einen qualifizierten Mac mit macOS 26 oder
+  haben höhere Anforderungen an Betriebssystem, Hardware oder Verbindung — zum Beispiel
+  erfordert Apple Intelligence einen kompatiblen Mac mit macOS 26 oder
   neuer.
 - **Node.js 20 oder neuer** zum Ausführen oder Testen des originalen
   Node/web-Prototyps.
 - **Python 3** nur für optionale Werkzeuge, wie den Abruf der isolierten
-  Python-Runtime und die Build-Input-Manifest-Skripte.
+  Python-Runtime und die Skripte für Build-Eingabemanifeste.
 
 Builds der Anwendung für Windows und Linux sind nicht Teil des aktuellen
 verifizierten Setups. Der gemeinsame Kern (siehe [Überblick über die
-Architektur](#überblick-über-die-architektur)) ist so organisiert, dass ein
-zukünftiger gemeinsamer C++- oder Rust-Kern neben ihm sitzen oder ihn
-ersetzen kann, ohne die UI zu berühren.
+Architektur](#überblick-über-die-architektur)) ist so organisiert, dass künftig
+ein gemeinsamer Kern in C++ oder Rust neben dem aktuellen Swift-Kern bestehen oder
+ihn ersetzen kann, ohne die UI zu berühren.
 
 ## Lokale Einrichtung
 
-Klone das Organisations-Repository und baue von der Repository-Wurzel aus:
+Klone das Organisations-Repository und baue vom Stammverzeichnis des Repositorys
+aus:
 
 ```bash
 git clone https://github.com/ChipmunkLabs/chipmunk.git
@@ -70,61 +70,60 @@ CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-Ein frisches qualifiziertes Profil wählt automatisch Apples kostenloses
-On-Device-Modell, wenn es verfügbar ist, ohne Server, API-Key, Konto oder
-Cloud-Fallback. Um mit einer Einweg-Bibliothek statt deiner echten zu
+Ein neues Profil auf einem unterstützten Gerät wählt automatisch Apples
+kostenloses On-Device-Modell, wenn es verfügbar ist, ohne Server, API-Key, Konto
+oder Cloud-Fallback. Um mit einer temporären Testbibliothek statt deiner echten zu
 starten (beende zuerst jeden vorhandenen Chipmunk-Prozess):
 
 ```bash
 open -n .build/out/Chipmunk.app --args --temporary-library
 ```
 
-Der temporäre Modus trennt App-Daten; er ist kein OS-Sandbox.
+Der temporäre Modus trennt App-Daten; er ist keine Sandbox des Betriebssystems.
 
 ## Build-, Run- und Test-Befehle
 
-Alle Befehle unten laufen von der Repository-Wurzel aus.
+Alle Befehle unten laufen vom Stammverzeichnis des Repositorys aus.
 
 ### Native macOS-App
 
 ```bash
 # Kompiliere das Swift-Paket und führe die Unit-Tests aus. Die
-# Design-Vergleichs-Fixtures zu überspringen entspricht den dokumentierten
+# Testfälle zum Designvergleich zu überspringen entspricht den dokumentierten
 # Befehlen im Benutzerhandbuch und im Release-Guide.
 swift build
 swift test --skip ZZDesignCompareTests
 
-# Der lokale Qualifizierungslauf vor der Release-Arbeit.
-# Füge --help für opt-in native Anordnung und Toolchain-Fixtures hinzu.
+# Der lokale Prüfablauf vor der Release-Arbeit.
+# Füge --help für optionale Testfälle für Layout und Toolchain hinzu.
 bash Tools/qualify-local.sh
 
-# Baue das .app-Bundle mit ad-hoc-Signierung und öffne es.
+# Erstelle das .app-Bundle mit ad-hoc-Signierung und öffne es.
 CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-Einige Streaming-Fälle in `ChatViewModelOrchestrationTests` sind
-timing-sensitiv: in einem Verifizierungslauf für diesen Guide meldeten sie
-„time out waiting"-Fehlschläge unter der Standard-Parallelausführung der
-Tests, während dieselbe Suite alle 58 ihrer Fälle mit
-`swift test --no-parallel --filter ChatViewModelOrchestrationTests`
-bestand. Wenn du einen Cluster von Timeout-Fehlschlägen in dieser Suite
-siehst, führe sie erneut seriell aus, bevor du sie als Regressionen
-behandelst.
+Einige Streaming-Fälle in `ChatViewModelOrchestrationTests` sind timingabhängig:
+in einem Verifizierungslauf für diesen Guide meldeten sie Fehler mit „time out
+waiting“ unter der Standard-Parallelausführung der Tests, während dieselbe Suite
+alle 58 Testfälle mit `swift test --no-parallel --filter
+ChatViewModelOrchestrationTests` bestand. Wenn du eine Häufung von Timeout-Fehlern
+in dieser Suite siehst, führe sie erneut seriell aus, bevor du sie als
+Regressionen behandelst.
 
-Der optimierte Release-Kandidat erfordert zusätzliche optionale Schritte:
-den Abruf der gepinnten Python-Runtime (`python3
-Tools/IsolatedRunner/prepare-runtime.py --fetch`), den Build mit
-`make-app.sh release --candidate` und die `Tools/verify-candidate.sh`-Prüfungen.
-Diese sind plattform- und toolchain-abhängig; der
+Der optimierte Release-Kandidat erfordert zusätzliche optionale Schritte: den
+Abruf der Python-Laufzeit in der festgelegten Version (`python3
+Tools/IsolatedRunner/prepare-runtime.py --fetch`), den Build mit `make-app.sh
+release --candidate` und die `Tools/verify-candidate.sh`-Prüfungen. Diese sind
+plattform- und toolchain-abhängig; der
 [README-Schnellstart](README.md#schnellstart) und der
-[Mac-Release-Guide](../../../docs/Mac-release.md) dokumentieren die
-vollständige Sequenz.
+[Mac-Release-Guide](../../../docs/Mac-release.md) dokumentieren die vollständige
+Sequenz.
 
 ### iPhone-Companion (optional)
 
-Der Companion ist ein separates Xcode-Projekt. Kompiliere ihn unsigniert und
-führe seine Simulator-Tests aus:
+Die Begleit-App ist ein separates Xcode-Projekt. Baue sie ohne Signierung und
+führe ihre Simulator-Tests aus:
 
 ```bash
 xcodebuild -project Phone/Chipmunk.xcodeproj \
@@ -137,47 +136,44 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
   -parallel-testing-enabled NO test
 ```
 
-Lies [Phone/README.md](../../../Phone/README.md) für Details. Physische
-Installation, Signierung und Kopplung mit echten Geräten bleiben separate,
+Lies [Phone/README.md](../../../Phone/README.md) für Details. Installation auf
+einem echten Gerät, Signierung und Kopplung mit echten Geräten bleiben separate,
 vom Betreiber freigegebene Schritte.
 
 ### Node/web-Prototyp (optional)
 
-Der originale Prototyp ist bewahrt und wird weiterhin getestet:
+Der ursprüngliche Prototyp bleibt erhalten und wird weiterhin getestet:
 
 ```bash
 npm start   # startet den Loopback-Host (node src/host.js)
-npm test    # fährt node --test tests/ aus
+npm test    # führt node --test tests/ aus
 ```
 
-Testnotizen zum Prototyp stehen im [Benutzerhandbuch](../../../docs/User-guide.md#original-nodeweb-prototype).
+Testnotizen zum Prototyp stehen im
+[Benutzerhandbuch](../../../docs/User-guide.md#original-nodeweb-prototype).
 
 ### Continuous Integration
 
-In diesem Repository gibt es keine kostenpflichtige CI: die Verifizierung
-läuft lokal, und Workflows, die kostenpflichtige GitHub-hosted-Runner-Gebühren
-auslösen würden, werden vermieden. Führe die relevanten Prüfungen auf deinem
-Rechner aus und melde, welche bestanden.
+In diesem Repository gibt es keine kostenpflichtige CI: die Überprüfung läuft
+lokal, und Workflows, die Kosten für von GitHub bereitgestellte Runner verursachen
+würden, werden vermieden. Führe die relevanten Prüfungen auf deinem Rechner aus
+und melde, welche erfolgreich waren.
 
 ## Überblick über die Architektur
 
 - **`Sources/ChipmunkCore/`** — plattformunabhängige Logik: Modelle, der
-  lokale Modellkatalog, der Session-Store und die Inferenz-Verträge. Heute
-  ein SwiftUI-Bibliothek-Target; konstruiert so, dass ein gemeinsamer Kern
-  (C++ oder Rust, noch eine offene Entscheidung) daneben sitzen oder ihn
-  ersetzen kann, ohne die UI zu berühren.
+  lokale Modellkatalog, der Sitzungsspeicher und Schnittstellen zur Inferenz. Heute ein SwiftUI-Bibliotheksziel; konstruiert so, dass ein gemeinsamer Kern
+  (C++ oder Rust, noch eine offene Entscheidung) daneben bestehen oder den aktuellen Kern ersetzen kann, ohne die UI zu berühren.
 - **`Sources/ChipmunkApp/`** — nur die SwiftUI-macOS-Oberfläche, plus
   App-Ressourcen.
 - **`tests/ChipmunkCoreTests/`** und **`tests/ChipmunkAppTests/`** —
-  Unit-Tests für die Kern-Logik und die View-Model-Orchestrierung über das
+  Unit-Tests für die Kernlogik und die Koordination des ViewModels über das
   reale `ChatViewModel`, `SessionStoring` und `OMLXClient`.
 - **`Phone/`** — das iPhone-Companion-Xcode-Projekt mit seinen eigenen
-  Vertrags- und visuellen Fixture-Tests unter `Phone/Tests/`.
+  Vertrags- und visuellen Tests mit Testdaten unter `Phone/Tests/`.
 - **`src/`, `public/`, `tests/*.test.js`** — der originale Stage-0-Node/web-Prototyp,
-  bewusst bewahrt. Seine Dateien und sein Verhalten informieren die
-  Migration; lösche oder ersetze sie nicht, ohne den Plan zu besprechen.
-- **`Tools/`** — Build-, Signierungs-, Qualifizierungs- und
-  Verifizierungs-Skripte (Shell und Python), einschließlich `make-app.sh`,
+  bewusst erhalten. Seine Dateien und sein Verhalten dienen als Grundlage für die Migration; lösche oder ersetze sie nicht, ohne den Plan zu besprechen.
+- **`Tools/`** — Build-, Signierungs-, Qualifizierungs- und Prüfskripte (Shell und Python), einschließlich `make-app.sh`,
   `qualify-local.sh` und `verify-candidate.sh`.
 - **`docs/`** — Guides und Aufzeichnungen: das [Benutzerhandbuch](../../../docs/User-guide.md),
   [Release und Rollback](../../../docs/Mac-release.md),
@@ -185,44 +181,40 @@ Rechner aus und melde, welche bestanden.
   Python](../../../docs/Isolated-Python.md) und mehr.
 - **`.github/ISSUE_TEMPLATE/`** — die [Bug-Report-Vorlage](../../../.github/ISSUE_TEMPLATE/bug_report.md).
 
-Das Paket wird mit Swift Package Manager gebaut (nicht einem handgemachten
-`.xcodeproj`), damit die App headless mit `swift build` und `swift test`
-baut.
+Das Paket wird mit Swift Package Manager gebaut (nicht mit einem von Hand
+erstellten `.xcodeproj`), damit die App ohne grafische Oberfläche mit `swift
+build` und `swift test` gebaut werden kann.
 
 ## Coding-Konventionen
 
-- **Kleine, reviewbare Änderungen.** Eine sinnvolle Änderung pro Pull
-  Request, mit klaren Eingaben und Akzeptanzkriterien. Committe häufig auf
-  dem Feature-Branch, statt einen großen Commit zu produzieren.
+- **Kleine, überprüfbare Änderungen.** Eine sinnvolle Änderung pro Pull
+  Request, mit klaren Eingaben und Akzeptanzkriterien. Führe auf dem Feature-Branch regelmäßig Commits durch, statt einen großen Commit zu produzieren.
 - **Halte die Plattform-UI getrennt von der gemeinsamen Logik.** Neue Logik,
   die nicht von SwiftUI abhängt, gehört in `ChipmunkCore`; halte
   `ChipmunkApp` auf die Oberfläche fokussiert.
-- **Folg dem umgebenden Stil.** Swift-Dateien nutzen die vorhandene
+- **Halte dich an den bestehenden Stil.** Swift-Dateien nutzen die vorhandene
   Benennung und Organisation ihres Bereichs; der Node-Prototyp behält seinen
-  schlichten ECMAScript-Modulstil. Commit-Messages sind kurze, im Imperativ
-  gehaltene Kurzzusammenfassungen, zum Beispiel „Fix workspace navigation"
-  oder „Add the Chip local chat prototype".
-- **Füge Tests mit Verhaltensänderungen hinzu oder aktualisiere sie.** Kern-
+  schlichten ECMAScript-Modulstil. Commit-Nachrichten fassen Änderungen knapp im Imperativ zusammen, zum Beispiel „Fix workspace navigation“
+  oder „Add the Chip local chat prototype“.
+- **Ergänze oder aktualisiere Tests bei Verhaltensänderungen.** Kern-
   und View-Model-Tests liegen unter `tests/`; der Companion hat eigene Tests
-  unter `Phone/Tests/`. Teste über den normalen User-Workflow, wenn
-  praktikabel.
-- **Halte Daten aus dem Repository fern.** Committe nie
-  Session-Transkripte, persönliche Chat-Daten, Secrets, Modelldateien oder
-  Bibliothek-Sicherungen. Das Runtime-`/data/`-Verzeichnis, `.build/` und
-  `node_modules/` sind Git-ignored.
-- **Säubere Belege.** In Issues und Kommentaren entferne Namen, Pfade,
-  E-Mail-Adressen, Konto-Informationen, Zugangsdaten, Kopplungscodes und
-  private Repository-Details. Nutze erfundene Texte und ein Einweg-Projekt,
+  unter `Phone/Tests/`. Teste über den normalen Benutzungsablauf, wenn möglich.
+- **Halte Daten aus dem Repository fern.** Committe niemals
+  Sitzungsprotokolle, persönliche Chat-Daten, Geheimnisse wie Zugangsschlüssel, Modelldateien oder
+  Bibliothek-Sicherungen. Das Laufzeitverzeichnis `/data/`, `.build/` und
+  `node_modules/` werden von Git ignoriert.
+- **Bereinige Nachweise.** In Issues und Kommentaren entferne Namen, Pfade,
+  E-Mail-Adressen, Kontoinformationen, Zugangsdaten, Kopplungscodes und
+  private Repository-Details. Nutze erfundene Texte und ein temporäres Testprojekt,
   wann immer möglich.
-- **Melde ehrlich.** Behaupte nicht, ein Test, Build oder eine Verifizierung
-  habe bestanden, solange er nicht lief und bestand; nenne die Prüfungen,
-  die du tatsächlich ausgeführt hast, und jene, die unverifiziert bleiben.
+- **Berichte ehrlich.** Behaupte nicht, ein Test, Build oder eine Prüfung sei erfolgreich gewesen, wenn die Durchführung und der Erfolg nicht tatsächlich bestätigt wurden; nenne die Prüfungen,
+  die du tatsächlich ausgeführt hast, und solche, die noch nicht geprüft wurden.
 
 ## Branch- und Pull-Request-Workflow
 
-Alle Änderungen erreichen `main` über Pull Requests: der Ruleset **Protect
-Main** des Repositorys erfordert einen PR für jede Änderung am Default-Branch
-und blockiert Branch-Löschung und Force-Pushes dort.
+Alle Änderungen erreichen `main` über Pull Requests: das Regelwerk **Protect
+Main** des Repositorys erfordert einen PR für jede Änderung am Standardbranch und
+verhindert das Löschen des Branchs und Force-Pushes dort.
 
 1. **Öffne oder finde ein Issue.** Bug Reports nutzen die
    [Bug-Report-Vorlage](../../../.github/ISSUE_TEMPLATE/bug_report.md);
@@ -230,48 +222,44 @@ und blockiert Branch-Löschung und Force-Pushes dort.
    erwartetes Verhalten und Verifizierung beschreiben.
 2. **Erstelle einen klar benannten Branch** ab `main`, wie `local-chat`,
    `session-menu` oder `fix-streaming`. Arbeite nie direkt auf `main`.
-3. **Mache kleine, sinnvolle Commits**, inspectiere jeden gestagten Diff und
+3. **Mache kleine, sinnvolle Commits**, prüfe dabei jeden zur Übernahme vorgemerkten Diff und
    führe lokale relevante Prüfungen aus (`swift test`, `npm test` oder die
    Tool-Skripte, die du angefasst hast).
 4. **Öffne einen Pull Request** gegen `main`, der die Änderung, die
    ausgeführte Verifizierung und alle verbleibenden Grenzen beschreibt.
-   Referenziere das Issue mit einem Closing-Keyword wie `Fixes #123`, wenn
-   der PR es vollständig löst; das Issue schließt sich erst, wenn die
-   Referenz auf dem Default-Branch landet.
-5. **Review.** Der Betreiber reviewed und mergt PRs nach `main`. Pushes auf
-   einen freigegebenen Branch nach dem ersten sind routine; Force-Pushes
+   Referenziere das Issue mit einem Schlüsselwort zum Schließen wie `Fixes #123`, wenn
+   der PR es vollständig löst; das Issue wird erst geschlossen, wenn die Referenz den Standardbranch erreicht.
+5. **Review.** Der Betreiber prüft PRs und führt sie mit `main` zusammen. Weitere Pushes auf einen bereits genehmigten Branch sind Routine; Force-Pushes
    erfordern eine explizite Genehmigung. Antworte weiterhin auf
    Review-Feedback in den relevanten Threads.
 
 ## Meldungen zu Sicherheit und Datenschutz
 
 Chipmunk hält persönliche Daten lokal: keine Zugangsdaten, Transkripte oder
-Kopplungscodes gehören in öffentliche Issues, Commits oder Test-Fixtures.
-Für mögliche Sicherheits- oder Datenschutzprobleme kontaktiere den Betreiber
-privat (wie die [Bug-Report-Vorlage](../../../.github/ISSUE_TEMPLATE/bug_report.md)
-vorschlägt), statt ein vollständig öffentliches Issue mit den Details zu
-öffnen.
+Kopplungscodes gehören in öffentliche Issues, Commits oder Test-Fixtures. Für
+mögliche Sicherheits- oder Datenschutzprobleme kontaktiere den Betreiber privat
+(wie die [Bug-Report-Vorlage](../../../.github/ISSUE_TEMPLATE/bug_report.md)
+vorschlägt), statt ein vollständig öffentliches Issue mit den Details zu öffnen.
 
 ## KI-Beiträge
 
-KI-Werkzeuge können beim Entwickeln helfen. Wenn du mit einem
-KI-Assistenten beiträgst:
+KI-Werkzeuge können beim Entwickeln helfen. Wenn du mit einem KI-Assistenten
+beiträgst:
 
-- **Verifiziere alles, was der Assistent behauptet.** Führe den Build, die
-  Tests und den User-Workflow aus und melde tatsächliche Ergebnisse in der
+- **Verifiziere alles, was der Assistent behauptet.** Führe den Build, die Tests und den normalen Benutzungsablauf aus und melde tatsächliche Ergebnisse in der
   PR-Beschreibung.
-- **Halte Änderungen reviewbar.** Bitte um kleine Stücke mit klaren Eingaben
-  und Akzeptanzkriterien statt einer großen Generierung.
-- **Attribution.** KI-Beiträge werden nur durch Co-Autor-Credit anerkannt,
+- **Halte Änderungen überschaubar und prüfbar.** Bitte den Assistenten um kleine Änderungen mit klaren Eingaben und Akzeptanzkriterien statt einer großen, auf einmal erzeugten Änderung.
+- **Attribution.** KI-Beiträge werden nur durch die Angabe als Co-Autor gewürdigt,
   wenn der Maintainer es explizit verlangt; Beitragende sollten
-  Co-Autor-Credit nicht standardmäßig hinzufügen. Siehe die Section
+  Co-Autoren nicht standardmäßig hinzufügen. Siehe den Abschnitt
   [Attribution der Entwicklung](README.md#attribution-der-entwicklung)
   des README für die vollständige Erklärung.
 
 ## Lizenz
 
-Mit dem Beitragen stimmst du zu, dass deine Beiträge unter der
-[MIT-Lizenz](../../../LICENSE) stehen, dieselbe Lizenz wie das Projekt.
+Indem du beiträgst, erklärst du dich damit einverstanden, dass deine Beiträge
+unter der [MIT-Lizenz](../../../LICENSE) stehen, also derselben Lizenz wie das
+Projekt.
 
 ## Wie geht es weiter
 
@@ -281,8 +269,7 @@ Mit dem Beitragen stimmst du zu, dass deine Beiträge unter der
   einschließlich des originalen Prototyps.
 - [Mac-Roadmap-Status](../../../docs/Mac-roadmap-status.md) — aktueller
   Umfang und ausstehende Qualifizierung.
-- [V1_PROGRESS.md](../../../V1_PROGRESS.md) — die Entwicklungs- und
-  Verifizierungsaufzeichnung.
+- [V1_PROGRESS.md](../../../V1_PROGRESS.md) — das Entwicklungs- und Prüfprotokoll.
 - [Release-Notes](../../../docs/Release-notes-1.0.0.md) — der Umfang der
   1.0.0-Vorschau.
 

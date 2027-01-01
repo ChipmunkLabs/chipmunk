@@ -3,15 +3,15 @@
 # Contribuir a Chipmunk
 
 Gracias por tu interés en Chipmunk — un espacio de trabajo de IA que prioriza
-lo local para macOS, con una app acompañante para iPhone en desarrollo. Esta
+lo local para macOS, con una app complementaria para iPhone en desarrollo. Esta
 guía explica cómo configurar una compilación local, ejecutar las
 comprobaciones del proyecto y llevar un cambio desde una idea hasta un pull
 request fusionado.
 
 Chipmunk se desarrolla de forma independiente y su app de macOS está
 disponible como vista previa pública para la evaluación de proyectos de
-confianza, no como una versión de producción cualificada. Quienes contribuyen
-por primera vez deben esperar un código en evolución activa y valorar los
+confianza, no como una versión de producción validada. Quienes contribuyen
+por primera vez deben esperar una base de código que sigue evolucionando y valorar los
 cambios pequeños y bien verificados por encima de las reescrituras grandes.
 
 ## Formas de contribuir
@@ -23,29 +23,28 @@ cambios pequeños y bien verificados por encima de las reescrituras grandes.
 - **Mejora la documentación** en `docs/`, la [guía del
   usuario](../../../docs/User-guide.md) o el [README](README.md).
 - **Corrige o implementa código** en la app nativa, el núcleo compartido, la
-  app acompañante para iPhone o el prototipo Node/web preservado.
+  app complementaria para iPhone o el prototipo Node/web preservado.
 
 Antes de empezar un trabajo sustancial, revisa los issues existentes para
-evitar duplicados y consulta el [alcance actual y la cualificación
+evitar duplicados y consulta el [alcance actual y la validación
 pendiente](../../../docs/Mac-roadmap-status.md) y el [registro de progreso y
 verificación](../../../V1_PROGRESS.md) para que tu cambio apunte a la hoja de
-ruta actual en lugar de a un área que se ha movido.
+ruta actual en lugar de a un área que ya haya cambiado.
 
 ## Requisitos previos
 
 La configuración de desarrollo probada para la app de macOS es:
 
 - Un **Mac con Apple silicon** con **Xcode completo seleccionado** (la
-  toolchain de Swift, el simulador y `xcodebuild` vienen de Xcode, no solo de
-  las Command Line Tools).
-- **macOS 13.0** como destino mínimo de despliegue de la app. Las funciones
+  cadena de herramientas de Swift, el simulador y `xcodebuild` proceden de Xcode, no únicamente de las Command Line Tools).
+- **macOS 13.0** como objetivo mínimo de despliegue de la app. Las funciones
   individuales tienen requisitos más altos de sistema operativo, hardware o
-  conexión; por ejemplo, Apple Intelligence requiere un Mac elegible con
+  conexión; por ejemplo, Apple Intelligence requiere un Mac compatible con
   macOS 26 o posterior.
 - **Node.js 20 o posterior** para ejecutar o probar el prototipo original
   Node/web.
 - **Python 3** solo para herramientas opcionales, como la descarga del
-  runtime de Python aislado y los scripts del manifiesto de entradas de
+  entorno de ejecución de Python aislado y los scripts del manifiesto de entradas de
   compilación.
 
 Las compilaciones de la aplicación para Windows y Linux no forman parte de la
@@ -72,9 +71,9 @@ CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-Un perfil nuevo elegible selecciona automáticamente el modelo gratuito de
+Un perfil nuevo que reúna los requisitos selecciona automáticamente el modelo gratuito de
 Apple en el dispositivo cuando está disponible, sin servidor, clave de API,
-cuenta ni respaldo en la nube. Para empezar con una biblioteca desechable en
+cuenta ni recurso automático a la nube. Para empezar con una biblioteca desechable en
 lugar de la tuya real (cierra primero cualquier proceso de Chipmunk
 existente):
 
@@ -87,7 +86,7 @@ operativo.
 
 ## Comandos de compilación, ejecución y pruebas
 
-Todos los comandos de abajo se ejecutan desde la raíz del repositorio.
+Todos los comandos siguientes se ejecutan desde la raíz del repositorio.
 
 ### App nativa de macOS
 
@@ -109,24 +108,24 @@ open .build/out/Chipmunk.app
 
 Algunos casos de streaming en `ChatViewModelOrchestrationTests` son
 sensibles al tiempo: en una ejecución de verificación para esta guía
-reportaron fallos de "time out waiting" con la ejecución paralela de pruebas
-predeterminada, mientras que la misma suite pasó sus 58 casos con
+registraron fallos de "time out waiting" con la ejecución paralela de pruebas
+predeterminada, mientras que las 58 pruebas de la misma suite se superaron con
 `swift test --no-parallel --filter ChatViewModelOrchestrationTests`. Si ves
-un grupo de fallos por timeout en esa suite, vuelve a ejecutarla en serie
+varios fallos por tiempo de espera agotado en esa suite, vuelve a ejecutarla en serie
 antes de tratarlos como regresiones.
 
 El candidato de versión optimizado implica pasos opcionales adicionales:
-descargar el runtime de Python fijado (`python3
+descargar el entorno de ejecución de Python de versión fijada (`python3
 Tools/IsolatedRunner/prepare-runtime.py --fetch`), compilar con
 `make-app.sh release --candidate` y las comprobaciones de
-`Tools/verify-candidate.sh`. Dependen de la plataforma y de la toolchain; el
+`Tools/verify-candidate.sh`. Dependen de la plataforma y de la cadena de herramientas; el
 [inicio rápido del README](README.md#inicio-rápido) y la [guía de
 versiones para Mac](../../../docs/Mac-release.md) documentan la secuencia
 completa.
 
 ### App acompañante para iPhone (opcional)
 
-La app acompañante es un proyecto de Xcode aparte. Compílala sin firmar y
+La app complementaria es un proyecto de Xcode aparte. Compílala sin firmar y
 ejecuta sus pruebas del simulador:
 
 ```bash
@@ -158,25 +157,24 @@ usuario](../../../docs/User-guide.md#original-nodeweb-prototype).
 
 ### Integración continua
 
-En este repositorio no hay CI de pago: la verificación se ejecuta
-localmente y se evitan los flujos de trabajo que generarían cargos de runners
-de GitHub de pago. Ejecuta las comprobaciones relevantes en tu máquina y
-reporta cuáles pasaron.
+En este repositorio no hay integración continua de pago: la verificación se ejecuta
+localmente y se evitan los flujos de trabajo que generarían costes por ejecutores de GitHub alojados y de pago. Ejecuta las comprobaciones relevantes en tu máquina y
+indica cuáles se completaron correctamente.
 
 ## Visión general de la arquitectura
 
 - **`Sources/ChipmunkCore/`** — lógica independiente de la plataforma:
   modelos, el catálogo local de modelos, el almacén de sesiones y los
-  contratos de inferencia. Hoy es un target de biblioteca SwiftUI; diseñado
+  contratos de inferencia. Hoy es un objetivo de biblioteca SwiftUI; diseñado
   para que un núcleo compartido (C++ o Rust, aún una decisión abierta) pueda
   situarse junto a él o reemplazarlo sin tocar la interfaz.
 - **`Sources/ChipmunkApp/`** — solo la interfaz de macOS en SwiftUI, más los
   recursos de la app.
 - **`tests/ChipmunkCoreTests/`** y **`tests/ChipmunkAppTests/`** — pruebas
-  unitarias de la lógica del núcleo y de la orquestación del view-model a
+  unitarias de la lógica del núcleo y de la orquestación del modelo de vista a
   través del `ChatViewModel`, `SessionStoring` y `OMLXClient` reales.
-- **`Phone/`** — el proyecto de Xcode de la app acompañante para iPhone con
-  sus propias pruebas de contrato y fixtures visuales bajo `Phone/Tests/`.
+- **`Phone/`** — el proyecto de Xcode de la app complementaria para iPhone con
+  sus propias pruebas de contrato y conjuntos de prueba visuales bajo `Phone/Tests/`.
 - **`src/`, `public/`, `tests/*.test.js`** — el prototipo original Node/web
   de Stage-0, preservado deliberadamente. Sus archivos y comportamiento
   informan la migración; no los borres ni los reemplaces sin discutir el plan.
@@ -204,7 +202,7 @@ mano) para que la app se compile de forma desatendida con `swift build` y
 - **Mantén la interfaz de plataforma separada de la lógica compartida.** La
   lógica nueva que no depende de SwiftUI pertenece a `ChipmunkCore`; mantén
   `ChipmunkApp` centrada en la interfaz.
-- **Sigue el estilo circundante.** Los archivos Swift usan la nomenclatura y
+- **Respeta el estilo del código existente.** Los archivos Swift usan la nomenclatura y
   la organización existentes de su área; el prototipo Node conserva su estilo
   de módulo ECMAScript sin adornos. Los mensajes de commit son resúmenes
   imperativos cortos, por ejemplo "Fix workspace navigation" o "Add the Chip
@@ -218,7 +216,7 @@ mano) para que la app se compile de forma desatendida con `swift build` y
   de modelos ni copias de seguridad de la biblioteca. Los directorios
   `/data/` en tiempo de ejecución, `.build/` y `node_modules/` están
   ignorados por Git.
-- **Sanea la evidencia.** En issues y comentarios, elimina nombres, rutas,
+- **Elimina los datos sensibles de las evidencias.** En issues y comentarios, elimina nombres, rutas,
   direcciones de correo, información de cuentas, credenciales, códigos de
   emparejamiento y detalles privados del repositorio. Usa texto inventado y
   un proyecto desechable siempre que sea posible.
@@ -291,7 +289,7 @@ MIT](../../../LICENSE), la misma licencia que el proyecto.
 - [Guía del usuario](../../../docs/User-guide.md) — el uso cotidiano,
   incluido el prototipo original.
 - [Estado de la hoja de ruta de Mac](../../../docs/Mac-roadmap-status.md) —
-  el alcance actual y la cualificación pendiente.
+  el alcance actual y la validación pendiente.
 - [V1_PROGRESS.md](../../../V1_PROGRESS.md) — el registro de desarrollo y
   verificación.
 - [Notas de versión](../../../docs/Release-notes-1.0.0.md) — el alcance de

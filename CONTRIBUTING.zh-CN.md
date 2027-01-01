@@ -2,10 +2,10 @@
 
 # Chipmunk 贡献指南
 
-感谢你关注 Chipmunk —— 一个为 macOS 打造的本地优先（local-first）AI 工作区，iPhone 配套应用也在开发中。
-本指南说明如何搭建本地构建、运行项目检查，以及如何把一个想法变成合并了的拉取请求。
+感谢你关注 Chipmunk —— 一个为 macOS 打造的优先在本地运行（local-first）的 AI 工作区，iPhone 配套应用也在开发中。
+本指南说明如何在本地构建应用、运行项目检查，以及如何将想法落实为最终合并的拉取请求。
 
-Chipmunk 由独立开发，其 macOS 应用以公开预览版的形式提供，供可信项目评估使用，
+Chipmunk 是独立开发的项目，其 macOS 应用以公开预览版的形式提供，供用户在可信项目中自行评估，
 尚不是经过完整验证的正式发行版。新贡献者面对的是一个仍在活跃演进的代码库，
 小而经过充分验证的改动比大规模重写更有价值。
 
@@ -17,13 +17,13 @@ Chipmunk 由独立开发，其 macOS 应用以公开预览版的形式提供，�
 - 在原生应用、共享核心、iPhone 配套应用或保留下来的 Node/web 原型中**修复或实现代码**。
 
 开始较大的工作之前，请先查看现有 issue 以避免重复，并浏览[当前支持范围和待验证事项](docs/Mac-roadmap-status.md)
-与[进度与验证记录](V1_PROGRESS.md)，让你的改动对准当前路线图，而不是已经变动过的区域。
+与[进度与验证记录](V1_PROGRESS.md)，确保改动符合当前路线图，避免在开发方向已调整的部分投入重复工作。
 
-## 前置要求
+## 环境要求
 
 macOS 应用经过测试的开发环境是：
 
-- 一台 **Apple 芯片的 Mac**，并**选用完整的 Xcode**（Swift 工具链、模拟器和 `xcodebuild`
+- 一台 **Apple 芯片的 Mac**，并**选用完整版 Xcode**（Swift 工具链、模拟器和 `xcodebuild`
   来自 Xcode，而不是仅靠 Command Line Tools）。
 - **macOS 13.0** 作为应用的最低部署目标。个别功能有更高的系统、硬件或连接要求 ——
   例如 Apple Intelligence 需要搭载 macOS 26 或更高版本且符合条件的 Mac。
@@ -50,7 +50,7 @@ CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-如果设备符合条件，全新的配置会自动选择 Apple 免费的端侧模型，
+如果设备符合条件，全新的配置会在模型可用时自动选择 Apple 免费的端侧模型，
 无需服务器、API 密钥、账户或云端回退。想用一份临时资料库而不是你的真实资料库
 来体验（请先退出所有已运行的 Chipmunk 进程）：
 
@@ -92,9 +92,9 @@ open .build/out/Chipmunk.app
 [README 快速开始](README.zh-CN.md#快速开始)和 [Mac 发布指南](docs/Mac-release.md)
 记录了完整顺序。
 
-### iPhone 伴侣应用（可选）
+### iPhone 配套应用（可选）
 
-伴侣应用是一个独立的 Xcode 项目。以未签名方式编译它并运行其模拟器测试：
+配套应用是一个独立的 Xcode 项目。以未签名方式编译它并运行其模拟器测试：
 
 ```bash
 xcodebuild -project Phone/Chipmunk.xcodeproj \
@@ -137,7 +137,7 @@ npm test    # 运行 node --test tests/
 - **`Phone/`** —— iPhone 配套应用 Xcode 项目，带有自己的契约测试和 `Phone/Tests/`
   下的可视化样例测试。
 - **`src/`、`public/`、`tests/*.test.js`** —— 最初的 Stage-0 Node/web 原型，刻意保留。
-  它的文件和行为为迁移提供参考；讨论计划之前不要删除或替换它们。
+  其文件和行为可作为迁移参考；讨论方案之前，请不要删除或替换。
 - **`Tools/`** —— 构建、签名、验证和检查脚本（shell 与 Python），包括 `make-app.sh`、
   `qualify-local.sh` 和 `verify-candidate.sh`。
 - **`docs/`** —— 指南与记录：[用户指南](docs/User-guide.md)、[发布与回滚](docs/Mac-release.md)、
@@ -149,7 +149,7 @@ npm test    # 运行 node --test tests/
 
 ## 编码约定
 
-- **小而可评审的改动。** 每个拉取请求只做一件有意义的改动，输入和验收标准清晰。
+- **小而可评审的改动。** 每个拉取请求只做一件有意义的改动，明确输入与验收标准。
   在功能分支上频繁提交，而不是攒成一个大提交。
 - **让平台 UI 与共享逻辑分离。** 不依赖 SwiftUI 的新逻辑放在 `ChipmunkCore`；
   `ChipmunkApp` 专注于界面。
@@ -157,10 +157,10 @@ npm test    # 运行 node --test tests/
   朴素的 ECMAScript 模块风格。提交信息使用简短的祈使句摘要，例如
   "Fix workspace navigation" 或 "Add the Chip local chat prototype"。
 - **行为变化要同步添加或更新测试。** 核心与视图模型测试位于 `tests/`；
-  伴侣应用有自己的测试，位于 `Phone/Tests/`。可行时通过正常用户流程测试。
+  配套应用有自己的测试，位于 `Phone/Tests/`。可行时通过正常用户流程测试。
 - **让数据留在仓库之外。** 不要提交会话记录、个人聊天数据、秘密、模型文件或资料库备份。
   运行时 `/data/` 目录、`.build/` 和 `node_modules/` 均被 Git 忽略。
-- **给证据脱敏。** 在 issue 和评论中，去掉姓名、路径、电子邮件地址、账户信息、凭据、
+- **对证明材料进行脱敏。** 在 issue 和评论中，去掉姓名、路径、电子邮件地址、账户信息、凭据、
   配对码和私有仓库细节。尽可能使用虚构文本和一次性项目。
 - **如实报告。** 除非测试、构建或验证确实运行并通过，否则不要声称它通过；
   列出你实际运行的检查，以及仍未验证的部分。
@@ -168,7 +168,7 @@ npm test    # 运行 node --test tests/
 ## 分支与拉取请求工作流
 
 所有改动都通过拉取请求进入 `main`：仓库的 **Protect Main** 规则集要求默认分支的
-每项改动都走 PR，并阻止在那里的分支删除和 force push。
+每项改动都走 PR，并阻止对默认分支的删除和强制推送（force push）。
 
 1. **打开或找到一个 issue。** 缺陷报告使用[缺陷报告模板](.github/ISSUE_TEMPLATE/bug_report.md)；
    功能提案可以是说明动机、预期行为和验证方式的普通 issue。
@@ -186,20 +186,20 @@ npm test    # 运行 node --test tests/
 
 Chipmunk 把个人数据留在本地：凭据、会话记录和配对码都不应出现在公开 issue、提交
 或测试样例中。可能的安全或隐私问题，请私下联系所有者（如[缺陷报告模板](.github/ISSUE_TEMPLATE/bug_report.md)
-所建议），而不是带着细节开一个完全公开的 issue。
+所建议），而不是带着细节开一个包含敏感细节的公开 issue。
 
 ## AI 贡献
 
 AI 工具可以辅助开发。当你借助 AI 助手贡献时：
 
 - **核实助手声称的一切。** 运行构建、测试和用户流程，并在 PR 描述中报告实际结果。
-- **保持改动可评审。** 请求输入和验收标准清晰的小块改动，而不是一次大型生成。
+- **保持改动可评审。** 请让 AI 按输入和验收标准清晰的小范围改动开展工作，而不是一次生成大量改动。
 - **署名。** AI 贡献仅在维护者明确请求时以共同作者署名的方式注明；贡献者默认不添加
   共同作者署名。完整说明见 README 的[开发署名](README.zh-CN.md#开发署名)一节。
 
 ## 许可证
 
-贡献即表示你同意你的贡献按与项目相同的 [MIT 许可证](LICENSE)授权。
+提交贡献即表示你同意按与项目相同的 [MIT 许可证](LICENSE)授权。
 
 ## 下一步
 

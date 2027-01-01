@@ -4,9 +4,9 @@
 
 <h1 align="center">Chipmunk</h1>
 
-<p align="center"><strong>आपके मॉडल। आपका workspace। आपके फ़ैसले।</strong></p>
+<p align="center"><strong>आपके मॉडल। आपका वर्कस्पेस। आपके फ़ैसले।</strong></p>
 
-<p align="center">macOS के लिए एक local-first AI workspace, जिसका iPhone companion विकास में है।</p>
+<p align="center">macOS के लिए एक लोकल-फ़र्स्ट AI वर्कस्पेस; iPhone companion पर काम जारी है।</p>
 
 <p align="center">
   <a href="#क्विक-स्टार्ट">क्विक स्टार्ट</a> ·
@@ -19,34 +19,34 @@
 
 <p align="center"><a href="../../../README.md">English</a> · <a href="../../../README.ko.md">한국어</a> · <a href="../../../README.zh-CN.md">简体中文</a> · <a href="../zh-TW/README.md">繁體中文</a> · <a href="../es/README.md">Español</a> · <a href="../fr/README.md">Français</a> · <a href="../de/README.md">Deutsch</a> · <a href="../hi/README.md">हिन्दी</a> · <a href="../ar/README.md">العربية</a> · <a href="../bn/README.md">বাংলা</a> · <a href="../pt-BR/README.md">Português (Brasil)</a> · <a href="../id/README.md">Bahasa Indonesia</a> · <a href="../ur/README.md">اردو</a> · <a href="../ru/README.md">Русский</a> · <a href="../ja/README.md">日本語</a> · <a href="../pcm/README.md">Nigerian Pidgin</a> · <a href="../ar-EG/README.md">العربية (مصر)</a> · <a href="../README.md">सूची</a></p>
 
-Chipmunk रोज़मर्रा की बातचीत, personal assistants, documents और approval-first
-coding को एक ही native ऐप में साथ लाता है। अपने Mac पर एक मॉडल इस्तेमाल करें,
-अपना काम locally व्यवस्थित रखें, और host उपलब्ध होने पर paired device से काम
-जारी रखें। कौन-सी files, accounts और operations assistant तक पहुँच सकते हैं,
-यह आप चुनते हैं।
+Chipmunk रोज़मर्रा की बातचीत, निजी AI सहायक, दस्तावेज़ और पहले आपकी मंज़ूरी
+लेकर की जाने वाली कोडिंग को एक ही नैटिव ऐप में जोड़ता है। अपने Mac पर मॉडल
+चलाएँ, अपना काम वहीं व्यवस्थित रखें और होस्ट उपलब्ध होने पर किसी पेयर किए गए
+डिवाइस से काम जारी रखें। सहायक को किन फ़ाइलों, खातों और कार्रवाइयों की पहुँच
+मिलेगी, यह आप तय करते हैं।
 
-> **Development status:** macOS 1.0.0 (100) GitHub पर New Year Preview के रूप
-> में उपलब्ध है, और यह trusted-project तथा owner-operated मूल्यांकन के लिए है।
-> यह customer-qualified या notarized production release नहीं है। iPhone
-> companion के पास simulator और unsigned-build verification है; installation
-> और real-device pairing के लिए अब भी qualification बाकी है।
+> **विकास की स्थिति:** macOS 1.0.0 (100) GitHub पर New Year Preview के रूप
+> में उपलब्ध है। यह भरोसेमंद प्रोजेक्ट में मालिक की देखरेख में मूल्यांकन के लिए
+> है; इसे प्रोडक्शन के इस्तेमाल के लिए सत्यापित रिलीज़ या Apple से notarized
+> रिलीज़ न समझें। iPhone companion को simulator और बिना हस्ताक्षर वाले build
+> में परखा गया है। असली डिवाइस पर इंस्टॉलेशन और पेयरिंग की पुष्टि बाकी है।
 
 ## क्विक स्टार्ट
 
 ### macOS
 
-पहले से build किया हुआ Mac ऐप है? उसे खोल लीजिए। एक नई eligible profile
-उपलब्ध होने पर Apple के मुफ़्त on-device मॉडल को अपने आप चुनती है — किसी
-server, API key, account या cloud fallback के बिना। अगर वह उपलब्ध न हो तो
-Chipmunk कारण बताता है और स्पष्ट local-server setup देता है; मॉडल के बिना भी
-chats, artifacts और project files देखना जारी रहता है।
+Mac ऐप पहले से बना हुआ है? बस उसे खोलें। ज़रूरी शर्तें पूरी करने वाली नई
+प्रोफ़ाइल उपलब्ध होने पर Apple का मुफ़्त on-device मॉडल अपने आप चुन लेती है।
+इसके लिए सर्वर, API key, खाता या क्लाउड फ़ॉलबैक नहीं चाहिए। मॉडल उपलब्ध न होने
+पर Chipmunk कारण बताता है और लोकल सर्वर सेट अप करने का विकल्प साफ़ तौर पर देता
+है। बिना मॉडल के भी चैट, Artifacts और प्रोजेक्ट की फ़ाइलें देखी जा सकती हैं।
 
-source से build करने के लिए full Xcode select होना ज़रूरी है, और परखे गए local
-package के लिए एक Apple silicon Mac चाहिए। ऐप का न्यूनतम macOS deployment
-target 13.0 है; अलग-अलग features के लिए OS, hardware या connection की अपनी
-शर्तें हैं।
+सोर्स कोड से ऐप बनाने के लिए पूरा Xcode चुना होना चाहिए और परखे गए लोकल
+पैकेज के लिए Apple silicon वाला Mac चाहिए। ऐप का न्यूनतम macOS deployment
+target 13.0 है; अलग-अलग सुविधाओं की OS, हार्डवेयर और कनेक्शन संबंधी अपनी शर्तें
+हो सकती हैं।
 
-repository root से:
+Repository के root से:
 
 ```bash
 swift build
@@ -55,8 +55,8 @@ CODESIGN_IDENTITY=- NOTARYTOOL_PROFILE='' bash Tools/make-app.sh
 open .build/out/Chipmunk.app
 ```
 
-optimized local candidate build करने और verify करने के लिए (सहित वैकल्पिक,
-अलग से restricted Python worker):
+अनुकूलित लोकल candidate बनाने और सत्यापित करने के लिए (वैकल्पिक, अलग से
+प्रतिबंधित Python worker समेत):
 
 ```bash
 python3 Tools/IsolatedRunner/prepare-runtime.py --fetch
@@ -68,434 +68,442 @@ python3 Tools/build-input-manifest.py --write .build/out/v1/Build-Inputs.sha256
 python3 Tools/build-input-manifest.py --verify .build/out/v1/Build-Inputs.sha256
 ```
 
-local startup diagnostic एक disposable profile खोलकर synthetic loopback stream
-पर चलता है, जिसमें saved history और reported tokens भी शामिल हैं। यह किसी मॉडल
-या असली provider account से नहीं पूछता। opt-in native layout और local
-toolchain fixtures के लिए `bash Tools/qualify-local.sh --help` इस्तेमाल करें।
+लोकल स्टार्टअप की जाँच में एक अस्थायी प्रोफ़ाइल और कृत्रिम loopback stream
+का इस्तेमाल होता है, जिसमें सहेजा गया इतिहास और रिपोर्ट किए गए टोकन भी होते
+हैं। इसमें किसी मॉडल या वास्तविक सेवा के खाते से संपर्क नहीं होता। नैटिव लेआउट
+और स्थानीय toolchain के वैकल्पिक फ़िक्स्चर के लिए
+`bash Tools/qualify-local.sh --help` देखें।
 
-pinned Python runtime को explicit build step लाता है, ऐप इस्तेमाल करते समय
-नहीं। bundled candidate के लिए isolated checks में Python install करने की
-ज़रूरत नहीं। सामान्य ऐप भी उस वैकल्पिक cache के बिना build हो सकता है।
+तय संस्करण वाला Python runtime बिल्ड के एक अलग चरण में डाउनलोड होता है,
+ऐप चलाते समय नहीं। जिस candidate में यह runtime शामिल है, उसमें पृथक जाँचों
+के लिए Python इंस्टॉल करने की ज़रूरत नहीं है। सामान्य ऐप उस वैकल्पिक कैश के
+बिना भी बनाया जा सकता है।
 
-disposable library से शुरू करें (पहले चल रहा कोई Chipmunk process बंद करें):
+अस्थायी लाइब्रेरी से शुरू करें (पहले चल रहा Chipmunk process बंद करें):
 
 ```bash
 open -n .build/out/v1/Chipmunk.app --args --temporary-library
 ```
 
-Temporary mode ऐप का डेटा अलग रखता है; यह OS sandbox **नहीं** है। वैकल्पिक
-[isolated Python check](../../../docs/Isolated-Python.md) एक अलग
-App Sandbox-restricted worker है, जो केवल उसी build में मिलता है जिसमें
-verified runtime bundle हो। यह एक disposable copy में ठीक-ठीक समीक्षित एक
-synchronous unittest चलाता है। यह मूल project में कभी नहीं लिखता और सामान्य
-trusted check पर लौटता नहीं। बाकी project runs में सामान्य Mac permissions
-बनी रहती हैं।
+Temporary mode ऐप के डेटा को अलग रखता है; यह OS sandbox **नहीं** है।
+वैकल्पिक [पृथक Python जाँच](../../../docs/Isolated-Python.md) App Sandbox की
+पाबंदियों में चलने वाला अलग worker है, जो केवल सत्यापित runtime वाले build
+में उपलब्ध है। यह एक अस्थायी कॉपी पर स्पष्ट रूप से समीक्षा किया गया एक
+synchronous unittest चलाता है। यह मूल प्रोजेक्ट में कभी नहीं लिखता और सामान्य
+trusted check पर फ़ॉलबैक भी नहीं करता। अन्य प्रोजेक्ट जाँचें Mac की सामान्य
+अनुमतियों के साथ चलती हैं।
 
-installation, rollback और समर्थित systems के लिए
-[Mac release guide](../../../docs/Mac-release.md) पढ़ें। सार्वजनिक preview एक
-ZIP के रूप में मिलती है, जिसके साथ मेल खाता checksum होता है — कोई notarized
-installer नहीं।
+इंस्टॉलेशन, पुराने संस्करण पर लौटने और समर्थित सिस्टम के बारे में
+[Mac रिलीज़ गाइड](../../../docs/Mac-release.md) पढ़ें। सार्वजनिक प्रीव्यू एक ZIP
+और उससे मेल खाते checksum के रूप में उपलब्ध है, notarized installer के रूप
+में नहीं।
 
 ### GitHub रिलीज़ इंस्टॉल करना
 
-मौजूदा preview का ZIP और उसका मेल खाता SHA-256 checksum
-[official GitHub Releases page](https://github.com/ChipmunkLabs/chipmunk/releases)
-से उतारें। परखा गया Mac package Apple silicon (arm64) है; macOS 13.0 उसका
-deployment target है, यह गारंटी नहीं कि हर feature उस OS पर चलेगा। Apple
-Intelligence के लिए macOS 26 या उसके बाद वाला eligible Mac चाहिए।
-**Developer ID-signed और Apple-notarized** रिलीज़ को ही तरजीह दें।
+मौजूदा प्रीव्यू की ZIP और उससे मेल खाता SHA-256 checksum
+[आधिकारिक GitHub Releases पेज](https://github.com/ChipmunkLabs/chipmunk/releases)
+से डाउनलोड करें। Mac का परखा गया पैकेज Apple silicon (arm64) के लिए है।
+macOS 13.0 उसका deployment target है, हर सुविधा के उस OS पर चलने की गारंटी
+नहीं। Apple Intelligence के लिए macOS 26 या उसके बाद वाला योग्य Mac चाहिए।
+**Developer ID-signed और Apple-notarized** रिलीज़ को प्राथमिकता दें।
 
-Mac पर archive को उसी रिलीज़ के checksum से verify करें (उदाहरण के लिए,
+Mac पर उसी रिलीज़ के checksum से डाउनलोड की पुष्टि करें। उदाहरण के लिए,
 Downloads में Terminal खोलकर `shasum -a 256 -c "YOUR-ARCHIVE.zip.sha256"`
-चलाएँ, और उस उदाहरण की जगह उतारी गई checksum की फ़ाइल का नाम रखें)। मान अलग
-हों तो install न करें। verified ZIP पर double-click करके उसे extract करें, फिर
-पूरा `Chipmunk.app` bundle Applications में ले जाएँ। पुराना build बदल रहे हों
-तो Chipmunk बंद करें, अपनी library का backup लें, और नया खोलने से पहले पुराने
-ऐप की एक copy रख लें।
+चलाएँ और उदाहरण की जगह डाउनलोड की गई checksum फ़ाइल का नाम लिखें। मान मेल न
+खाएँ तो इंस्टॉल न करें। सत्यापित ZIP को डबल-क्लिक करके खोलें और पूरा
+`Chipmunk.app` bundle Applications में ले जाएँ। यदि पुराना build बदल रहे हैं,
+तो Chipmunk बंद करें, अपनी लाइब्रेरी का बैकअप लें और नया ऐप खोलने से पहले पुराने
+ऐप की एक कॉपी रख लें।
 
-साफ़ लेबल वाली local या community preview ad-hoc signed हो सकती है,
-Apple-notarized नहीं। macOS चेतावनी दे सकता है कि वह developer को verify नहीं
-कर पा रहा। मेल खाता checksum download की जाँच प्रकाशित checksum से करता है;
-यह अपने आप में प्रकाशक पर भरोसा साबित नहीं करता।
+स्पष्ट पहचान वाला लोकल या सामुदायिक प्रीव्यू ad-hoc signed हो सकता है,
+Apple-notarized नहीं। macOS चेतावनी दे सकता है कि डेवलपर की पुष्टि नहीं हो पा
+रही है। checksum का मेल केवल यह दिखाता है कि डाउनलोड प्रकाशित checksum से
+मेल खाता है; इससे प्रकाशक की विश्वसनीयता अपने आप साबित नहीं होती।
 
-बस तभी ऐप खोलकर देखें जब आपको source पर भरोसा हो और download verify हो चुका
-हो; फिर [Apple के per-app approval निर्देश](https://support.apple.com/en-us/102445)
-मानें और वह विकल्प उपलब्ध हो तो **System Settings → Privacy & Security → Open
-Anyway** चुनें। यह वैकल्पिक है, notarized builds के लिए ज़रूरी नहीं, और ऐप को
-Apple-trusted नहीं बनाता। Gatekeeper बंद न करें और malware warning को override
-न करें। संदेह हो तो source से build करें या notarized रिलीज़ का इंतज़ार करें।
+आपको स्रोत पर भरोसा हो और डाउनलोड की पुष्टि कर चुके हों, तभी ऐप खोलने की
+कोशिश करें। फिर [Apple के ऐप-विशिष्ट मंज़ूरी निर्देश](https://support.apple.com/en-us/102445)
+के अनुसार उपलब्ध होने पर **System Settings → Privacy & Security → Open Anyway**
+चुनें। यह वैकल्पिक है, notarized builds के लिए ज़रूरी नहीं और ऐप को Apple द्वारा
+विश्वसनीय नहीं बनाता। Gatekeeper बंद न करें और मैलवेयर की चेतावनी की अनदेखी न
+करें। संदेह हो तो सोर्स कोड से build बनाएँ या notarized रिलीज़ का इंतज़ार करें।
 
-Settings → Help & shortcuts में एक वैकल्पिक **Check for updates** बटन है। यह
-आपके दबाने पर ही GitHub पर नई सार्वजनिक stable रिलीज़ देखता है, कोई update
-download या execute नहीं करता, और आपकी GitHub credentials इस्तेमाल नहीं
-करता। Preview/prerelease versions इस stable-release जाँच में शामिल नहीं हैं;
-previews के लिए Releases page हाथ से देखें। सार्वजनिक रिलीज़ें local review
-candidates से अलग रहती हैं। Maintainers अलग Apple-notarized build और
-वैकल्पिक protected GitHub workflow के लिए
-[release signing guide](../../../docs/Release-signing.md) इस्तेमाल कर सकते हैं।
+Settings → Help & shortcuts में वैकल्पिक **Check for updates** बटन है।
+यह सिर्फ़ आपके क्लिक करने पर GitHub की नवीनतम सार्वजनिक स्थिर रिलीज़ देखता है।
+यह अपडेट डाउनलोड या चलाता नहीं है, न ही आपके GitHub credentials का इस्तेमाल
+करता है। प्रीव्यू और प्री-रिलीज़ संस्करण इस स्थिर रिलीज़ की जाँच में शामिल नहीं हैं;
+उन्हें देखने के लिए Releases पेज स्वयं खोलें। सार्वजनिक रिलीज़ और लोकल समीक्षा
+के candidate अलग हैं। अनुरक्षक Apple-notarized build और वैकल्पिक सुरक्षित GitHub
+workflow के लिए [रिलीज़ हस्ताक्षर गाइड](../../../docs/Release-signing.md) देख सकते हैं।
 
 ### iPhone companion
 
 Xcode में [Phone/Chipmunk.xcodeproj](../../../Phone/Chipmunk.xcodeproj) खोलें।
-simulator tests और unsigned generic iOS build के लिए
-[iPhone companion guide](../../../Phone/README.md) देखें। असली iPhone
-installation, signing और private-device pairing अलग, owner-approved कदम हैं।
+Simulator पर टेस्ट और unsigned generic iOS build के लिए
+[iPhone companion गाइड](../../../Phone/README.md) देखें। असली iPhone पर
+इंस्टॉलेशन, हस्ताक्षर और निजी डिवाइस की पेयरिंग के लिए मालिक की अलग मंज़ूरी चाहिए।
 
 ## वर्कस्पेस
 
-design references और synthetic interface previews के लिए
-[native desktop feature and release review](../../../docs/Desktop-product-research.md)
-देखें, और नए native screenshots तथा verification scope के लिए
-[integrated product sprint](../../../docs/Sustained-product-sprint.md) देखें।
+डिज़ाइन संदर्भ और कृत्रिम डेटा से बने इंटरफ़ेस प्रीव्यू के लिए
+[नैटिव डेस्कटॉप फ़ीचर और रिलीज़ की समीक्षा](../../../docs/Desktop-product-research.md)
+देखें। नए नैटिव स्क्रीनशॉट और सत्यापन का दायरा
+[एकीकृत उत्पाद स्प्रिंट](../../../docs/Sustained-product-sprint.md) में दिए गए हैं।
 
-| फ़ीचर | आप क्या कर सकते हैं |
+| सुविधा | आप क्या कर सकते हैं |
 | --- | --- |
-| Chat | Stream जवाब, सटीक local context चुनें, saved turn से branch करें, messages bookmark करें, keyboard से chats बदलें, read-only reference windows खोलें, drafts recover करें और Sections के भीतर Projects group करें। |
-| Chip | chat, coaching, quiz और brainstorm modes वाला personal assistant। Saved threads provider के हिसाब से अलग रहते हैं। |
-| MiniChips | shared rooms या direct messages में नाम वाले teammates के साथ काम करें। क्रम में स्वतंत्र review करें, या compatible local API पर सीमाबद्ध parallel batches स्पष्ट रूप से चुनें, फिर synthesizing करके attributable task reports save करें। |
-| Code | index की हुई files/symbols खोजें, local Git commits और सटीक diffs देखें, सीधा reviewed multi-file source plan बनाएँ, guided coding task setup recover करें, edits का preview देखें, और असली exit तथा देखे गए test प्रमाण के साथ named check runs approve करें। |
-| Code Review | local और GitHub pull-request diffs देखें, revisions की तुलना करें, line-level notes लें और local-model review माँगें। |
-| Artifacts | native source/preview split editing, local Find और outline, चुने गए text के reviewed revisions, project/tag filters और related-artifact links, source-backed memos और citation review, checklist progress, सीमाबद्ध Markdown/CSV table editing, version history और text, print-style PDF, portable single-artifact exports, या चुने गए multi-artifact packets। |
-| Schedule | local sources, time zones और quiet hours वाले reviewed personal routines बनाएँ, inbox देखें, वैकल्पिक रूप से automatic runs रोकें या सामान्य macOS result notifications चालू करें। |
-| Activity | एक ही local page से लंबित review, task, result और हाल के local-receipt destinations खोलें, या copy, Artifact या Chip draft के लिए चुने हुए digest की समीक्षा करें। |
-| Device Link | Mac या iPhone को स्पष्ट रूप से pair करें, live activity और ठीक-ठीक offered diffs देखें, drafts की तुलना करें, पूरा किया गया saved text स्पष्ट रूप से साझा करें, और सीमाबद्ध memory-only cached reads इस्तेमाल करें। Coding Monitor, full read-only और control grants अलग हैं। |
-| Menu bar, Scratchpad और Desktop Chip | workspace shortcuts खोलें, मॉडल की स्थिति, local usage और redacted शेष activity देखें, चुना हुआ Scratchpad text संपादित करें, वैकल्पिक रूप से on-device dictation इस्तेमाल करें और floating companion चालू करें। |
-| Stats | असली requests, उपलब्ध होने पर provider द्वारा बताए गए input/output tokens, per-route usage, rolling 24-घंटे/7-दिन के totals, और अगले slot की timing वाला वैकल्पिक app-level request cap। |
-| Storage और backups | categorized storage मापें, योग्य पुराने read results या intermediate Artifact versions की सफ़ाई का preview देखें, और local library का backup या restore करें। कोई automatic deletion नहीं। |
+| Chat | जवाब आते ही पढ़ें, सटीक लोकल संदर्भ चुनें, सहेजी हुई बातचीत के किसी चरण से नई शाखा बनाएँ, संदेश बुकमार्क करें, कीबोर्ड से चैट बदलें, केवल पढ़ने वाली संदर्भ विंडो खोलें, ड्राफ़्ट वापस पाएँ और Sections में Projects व्यवस्थित करें। |
+| Chip | बातचीत, मार्गदर्शन, क्विज़ और विचार-मंथन वाला निजी सहायक। सहेजे गए संवाद सेवा प्रदाता के अनुसार अलग रहते हैं। |
+| MiniChips | साझा कमरों या निजी संदेशों में नामित साथियों के साथ काम करें। बारी-बारी से स्वतंत्र समीक्षा करें या संगत लोकल API पर स्पष्ट रूप से सीमित समानांतर समूह चुनें; फिर नतीजे जोड़ें और योगदानकर्ता की पहचान वाली कार्य रिपोर्ट सहेजें। |
+| Code | इंडेक्स की गई फ़ाइलें और symbols खोजें, लोकल Git commits और सटीक diff देखें, कई सोर्स फ़ाइलों की समीक्षा-आधारित योजना बनाएँ, guided coding task का सेटअप वापस पाएँ, बदलाव का प्रीव्यू देखें और वास्तविक exit status व देखे गए टेस्ट परिणाम के साथ named checks की मंज़ूरी दें। |
+| Code Review | लोकल और GitHub pull requests के diff देखें, संस्करणों की तुलना करें, पंक्ति-स्तर पर नोट लिखें और लोकल मॉडल से समीक्षा माँगें। |
+| Artifacts | सोर्स और प्रीव्यू के अलग संपादक, लोकल Find और रूपरेखा, चुने हुए टेक्स्ट के समीक्षा-आधारित संशोधन, प्रोजेक्ट/टैग फ़िल्टर और संबंधित Artifact लिंक, स्रोत-आधारित मेमो और संदर्भ समीक्षा, चेकलिस्ट की प्रगति, सीमित Markdown/CSV टेबल संपादन, संस्करण इतिहास और टेक्स्ट, प्रिंट-स्टाइल PDF, पोर्टेबल एकल Artifact एक्सपोर्ट या चुने हुए कई Artifacts के पैकेट। |
+| Schedule | लोकल स्रोतों, समय क्षेत्रों और शांत समय वाली निजी दिनचर्या की समीक्षा करके बनाएँ, इनबॉक्स देखें, चाहें तो स्वचालित रन रोकें या सामान्य macOS परिणाम सूचनाएँ चालू करें। |
+| Activity | एक लोकल पेज से लंबित समीक्षा, कार्य, परिणाम और हाल की लोकल रसीदों तक पहुँचें या कॉपी, Artifact या Chip ड्राफ़्ट के लिए चुने हुए सारांश की समीक्षा करें। |
+| Device Link | Mac या iPhone को स्पष्ट मंज़ूरी से पेयर करें, लाइव गतिविधि और प्रस्तुत सटीक diff देखें, ड्राफ़्ट की तुलना करें, पूरा सहेजा गया टेक्स्ट स्पष्ट रूप से साझा करें और केवल मेमोरी में सीमित कैश किए गए डेटा को पढ़ें। Coding Monitor, पूरी read-only पहुँच और नियंत्रण की अनुमतियाँ अलग-अलग हैं। |
+| Menu bar, Scratchpad और Desktop Chip | वर्कस्पेस शॉर्टकट खोलें, मॉडल की स्थिति, स्थानीय उपयोग और संवेदनशील विवरण हटाकर लंबित गतिविधि देखें, Scratchpad का चुना टेक्स्ट बदलें, चाहें तो डिवाइस पर बोलकर लिखें और फ़्लोटिंग साथी इस्तेमाल करें। |
+| Stats | वास्तविक अनुरोध, उपलब्ध होने पर प्रदाता से मिले input/output टोकन, हर रूट का उपयोग, पिछली 24 घंटों/7 दिनों का कुल उपयोग और अगले स्लॉट की समय-सूचना के साथ ऐप-स्तर पर वैकल्पिक अनुरोध सीमा। |
+| Storage और backups | श्रेणी के अनुसार स्टोरेज मापें, योग्य पुराने रीड परिणाम या Artifacts के बीच के संस्करणों की सफ़ाई का प्रीव्यू देखें और लोकल लाइब्रेरी का बैकअप लें या वापस लाएँ। डेटा अपने आप नहीं हटता। |
 
-**रोज़मर्रा के shortcuts:** `⌘N` chat शुरू करता है, `⌘F` मौजूदा बातचीत में text
-ढूँढता है, `⌘G` और `⇧⌘G` matches के बीच घुमाते हैं, `⌘K` commands खोलता है,
-`⌥⌘J` chats बदलता है, और `⌥⌘F` chats, artifacts, मौजूदा provider की Chip
-बातचीत, MiniChips rooms और schedule में शामिल saved local workspace को खोजता
-है। reference डालने से पहले file बटन या `@file` से text, locally extract किया
-गया PDF text या on-device image OCR का preview देखें। केवल समीक्षित text
-डाला जाता है; मूल document/image कभी चुपचाप upload नहीं होती। key-based cloud
-routes अलग से सटीक image preview और one-use upload review देते हैं। Binaries
-normalize हो जाते हैं और chat history में नहीं रहते। समीक्षित references या
-teammates चुनने के लिए `@` और actions या prompt templates के लिए `/` इस्तेमाल
-करें। chat या MiniChips में **Saved prompts** (bookmark icon) खोलकर अपने
-fill-in workflows बनाएँ और दोबारा इस्तेमाल करें, भरी गई text का preview देखें
-और उसे भेजे बिना डालें। project chat में note icon प्रति-project brief खोलता
-है; context review बटन से उसी सटीक revision को एक local जवाब में स्पष्ट रूप से
-शामिल करें। Cloud review में brief का अलग unchecked control होता है। सामान्य और linked
-sends में वह अपने आप शामिल नहीं होता।
+**रोज़मर्रा के शॉर्टकट:** `⌘N` से नई चैट शुरू होती है, `⌘F` मौजूदा बातचीत
+में टेक्स्ट खोजता है, `⌘G` और `⇧⌘G` अगले-पिछले मिलान पर जाते हैं, `⌘K` कमांड
+खोलता है, `⌥⌘J` चैट बदलता है और `⌥⌘F` सहेजे गए लोकल वर्कस्पेस में खोजता
+है, जिसमें चैट, Artifacts, मौजूदा प्रदाता वाली Chip बातचीत, MiniChips कमरे और
+शेड्यूल शामिल हैं।
+संदर्भ जोड़ने से पहले फ़ाइल बटन या `@file` से टेक्स्ट, डिवाइस पर निकाला गया PDF
+टेक्स्ट या इमेज OCR का प्रीव्यू देखें। केवल समीक्षा किया गया टेक्स्ट जुड़ता है; मूल
+दस्तावेज़ या इमेज चुपचाप अपलोड नहीं होती। API key वाले समर्थित क्लाउड रूट अलग से
+सटीक इमेज प्रीव्यू और एक बार की अपलोड समीक्षा देते हैं। बाइनरी डेटा मानकीकृत होता
+है और चैट इतिहास में नहीं रखा जाता।
+समीक्षित संदर्भ या साथी चुनने के लिए `@`, और कार्रवाई या प्रॉम्प्ट टेम्पलेट के लिए
+`/` इस्तेमाल करें। चैट या MiniChips में **Saved prompts** (बुकमार्क आइकन)
+खोलें, अपने भरने योग्य कार्यप्रवाह बनाएँ, उन्हें दोबारा इस्तेमाल करें, भरे हुए टेक्स्ट
+का प्रीव्यू लें और बिना भेजे जोड़ें। प्रोजेक्ट चैट में नोट आइकन उस प्रोजेक्ट का
+संक्षिप्त विवरण खोलता है। context review बटन से उसी सटीक संस्करण को अगले एक
+लोकल जवाब में स्पष्ट रूप से जोड़ें। क्लाउड समीक्षा में इस विवरण के लिए अलग,
+पहले से न चुना हुआ विकल्प है। सामान्य और linked sends में यह अपने आप शामिल नहीं
+होता।
 
-optional tools चुनें और क्रम बदलें **Settings → Sidebar** या
-**More → Customize sidebar** में। सामान्य More menu में केवल छिपे हुए tools और
-customization action रहते हैं।
+वैकल्पिक टूल चुनने और उनका क्रम बदलने के लिए **Settings → Sidebar** या
+**More → Customize sidebar** खोलें। सामान्य More मेनू में सिर्फ़ छिपे हुए टूल और
+उन्हें व्यवस्थित करने का विकल्प होता है।
 
-Settings `⌘,` से खोलें। **General** में अपना पसंदीदा send shortcut, वैकल्पिक
-default reply instructions, text size, reading width, launch behavior और live
-reply following सहेजे जाते हैं। **Local models** में एक स्पष्ट loopback-only server
-catalog finder शामिल है; **Cloud models** वैकल्पिक API routes चलाता है; **Usage &
-limits** असली दर्ज usage और वैकल्पिक local request cap दिखाता है।
-**Privacy & access** से plugin grants, paired devices और schedules सीधे खुलते
-हैं, जबकि **Data & backup** library की जगहें और recovery सँभालता है। Menu bar
-panel में तेज़ workspace actions, सुरक्षित मॉडल status सारांश, हाल का usage,
-setup या reconnection ज़रूरत पर सीधे मॉडल settings, और Desktop Chip
-show/hide controls हैं। custom accent color **Settings → Appearance** में
-चुनें, या सीमाबद्ध, data-only `.chiptheme` फ़ाइल को light/dark contrast preview
-के साथ import/export करें। **Menu bar & Chip** में classic Pixel mascot,
-पूरे बदन वाला Plush Chip चुनें, या अपनी local library में अधिकतम आठ personal
-PNG/JPEG images import करें। मौजूदा Pixel selections बनी रहती हैं। Personal
-images में कोमल movement और status markers होते हैं।
-
-<p align="center">
-  <img src="../../../docs/images/desktop-chip-plush-preview.png" width="540" alt="बारह activity poses में मूल पूरे बदन वाला Plush Chip" />
-  <br /><sub>native renderer से Plush Chip की activity states।</sub>
-</p>
-
-sidebar में **Sections → Projects → chats** व्यवस्थित करें। एक section बनाएँ,
-फिर उसके भीतर projects बनाएँ या ले जाएँ; बिना section वाले projects Sections
-क्षेत्र के भीतर ही रहते हैं। standalone chats सीधे किसी section के हो सकते हैं।
-Pinned या archived chats को display में प्राथमिकता मिलती है। section हटाने पर
-उसके projects, conversations, drafts, folder links या permission policy कभी
-delete नहीं होते।
+Settings खोलने के लिए `⌘,` दबाएँ। **General** में संदेश भेजने का आपका पसंदीदा
+शॉर्टकट, वैकल्पिक डिफ़ॉल्ट जवाब-निर्देश, टेक्स्ट का आकार, पढ़ने की चौड़ाई, ऐप खुलने
+का व्यवहार और लाइव जवाब के साथ स्क्रॉल करना सहेजा जाता है। **Local models** में
+सिर्फ़ loopback से लोकल सर्वर कैटलॉग की खोज का स्पष्ट विकल्प है; **Cloud models**
+वैकल्पिक API रूट सँभालता है; **Usage & limits** दर्ज किया गया वास्तविक उपयोग
+और वैकल्पिक लोकल अनुरोध सीमा दिखाता है।
+**Privacy & access** से प्लगइन की अनुमतियाँ, पेयर किए गए डिवाइस और शेड्यूल सीधे
+खुलते हैं, जबकि **Data & backup** लाइब्रेरी की जगह और रिकवरी सँभालता है। मेनू बार
+पैनल में वर्कस्पेस के त्वरित विकल्प, मॉडल की स्थिति का सुरक्षित सारांश, हाल का
+उपयोग, ज़रूरत पड़ने पर मॉडल सेटिंग का सीधा रास्ता और Desktop Chip को दिखाने या
+छिपाने का विकल्प है।
+**Settings → Appearance** में अपना accent color चुनें या सीमित, सिर्फ़ डेटा वाली
+`.chiptheme` फ़ाइल को लाइट/डार्क कंट्रास्ट प्रीव्यू के साथ import/export करें।
+**Menu bar & Chip** में क्लासिक Pixel मैस्कॉट या पूरे शरीर वाला Plush Chip चुनें,
+या लोकल लाइब्रेरी में अपनी आठ तक PNG/JPEG तस्वीरें इंपोर्ट करें। पहले से चुना
+गया Pixel विकल्प सुरक्षित रहता है। निजी तस्वीरों में हल्की गतिविधि और स्थिति के
+संकेत दिखते हैं।
 
 <p align="center">
-  <img src="../../../docs/images/stats-preview.png" width="720" alt="Chipmunk Stats, जो उदाहरण request counts, tokens और वैकल्पिक rolling usage limit दिखाता है" />
-  <br /><sub>dark mode में Stats, synthetic उदाहरण usage के साथ।</sub>
+  <img src="../../../docs/images/desktop-chip-plush-preview.png" width="540" alt="बारह गतिविधि मुद्राओं में मूल, पूरे शरीर वाला Plush Chip" />
+  <br /><sub>नैटिव renderer से Plush Chip की अलग-अलग गतिविधि स्थितियाँ।</sub>
 </p>
 
-Stats में दर्ज किए गए प्रयासों और पूरे हुए नतीजों के लिए सुलभ rolling activity
-chart है, किसी अनुमानित provider account quota के लिए नहीं।
+साइडबार में **Sections → Projects → chats** व्यवस्थित करें। एक Section बनाएँ,
+फिर उसमें प्रोजेक्ट बनाएँ या ले जाएँ। जिन प्रोजेक्ट का कोई Section नहीं है वे
+Sections क्षेत्र में ही रहते हैं। अलग चैट सीधे किसी Section में जा सकती है। पिन
+या आर्काइव की गई चैट को प्रदर्शन में प्राथमिकता मिलती है। Section हटाने से उसके
+प्रोजेक्ट, बातचीत, ड्राफ़्ट, फ़ोल्डर लिंक या अनुमति नीति कभी नहीं मिटती।
 
 <p align="center">
-  <img src="../../../docs/images/usage-activity-preview.png" width="620" alt="Native rolling usage activity chart, जो पूरे हुए और दर्ज अन्य प्रयास दिखाता है" />
-  <br /><sub>असली native usage activity, synthetic दर्ज प्रयासों के साथ।</sub>
+  <img src="../../../docs/images/stats-preview.png" width="720" alt="Chipmunk Stats में उदाहरण अनुरोधों की संख्या, टोकन और वैकल्पिक समय-आधारित उपयोग सीमा" />
+  <br /><sub>डार्क मोड में Stats, उदाहरण के लिए बनाए गए उपयोग डेटा के साथ।</sub>
 </p>
 
-**Data &amp; backup → Optimize library storage** योग्य पुराने scheduled
-results और intermediate artifact revisions का preview दिखाता है। हर category
-की अलग पुष्टि है; इस फ़ीचर से मौजूदा chats, artifacts, project files,
-credentials और वहाँ के backups delete नहीं होते।
+Stats में दर्ज प्रयासों और पूरे हुए नतीजों का सुलभ गतिविधि चार्ट है, जो हाल की
+अवधि दिखाता है; यह सेवा प्रदाता के खाते की अनुमानित कोटा सीमा नहीं है।
 
 <p align="center">
-  <img src="../../../docs/images/storage-optimization-preview.png" width="690" alt="Native library storage optimization review, जिसमें योग्य पुराने scheduled results और artifact revision विकल्प ठीक-ठीक दिखते हैं" />
-  <br /><sub>असली local storage review, disposable synthetic records के साथ।</sub>
+  <img src="../../../docs/images/usage-activity-preview.png" width="620" alt="समय-आधारित नैटिव गतिविधि चार्ट, जिसमें पूरे हुए और अन्य दर्ज प्रयास हैं" />
+  <br /><sub>असली नैटिव उपयोग चार्ट, कृत्रिम प्रयास डेटा के साथ।</sub>
+</p>
+
+**Data &amp; backup → Optimize library storage** में हटाने योग्य पुराने शेड्यूल
+नतीजों और Artifacts के मध्यवर्ती संस्करणों का प्रीव्यू दिखता है। हर श्रेणी के
+लिए अलग पुष्टि चाहिए। इससे मौजूदा चैट, Artifacts, प्रोजेक्ट फ़ाइलें, credentials
+और दूसरी जगह रखे बैकअप नहीं मिटते।
+
+<p align="center">
+  <img src="../../../docs/images/storage-optimization-preview.png" width="690" alt="लोकल लाइब्रेरी की स्टोरेज समीक्षा, जिसमें हटाने योग्य पुराने शेड्यूल नतीजे और Artifact संस्करण दिखते हैं" />
+  <br /><sub>लोकल स्टोरेज की असली समीक्षा, अस्थायी कृत्रिम रिकॉर्ड के साथ।</sub>
 </p>
 
 <p align="center">
-  <img src="../../../docs/images/settings-preview.png" width="720" alt="खोजने योग्य Chipmunk Settings, जिसमें workspace, model, privacy और library categories हैं" />
-  <br /><sub>Settings: आम वरीयताएँ एक ही जगह उपलब्ध हैं।</sub>
+  <img src="../../../docs/images/settings-preview.png" width="720" alt="खोजने योग्य Chipmunk Settings में वर्कस्पेस, मॉडल, निजता और लाइब्रेरी श्रेणियाँ" />
+  <br /><sub>Settings में सामान्य प्राथमिकताएँ एक ही जगह मिलती हैं।</sub>
 </p>
 
-controls, shortcuts, अलग-अलग फ़ीचर और सीमाओं के लिए
-[workspace यूज़र गाइड](../../../docs/User-guide.md#workspace) देखें।
+नियंत्रण, शॉर्टकट, अलग-अलग सुविधाएँ और सीमाएँ जानने के लिए
+[वर्कस्पेस यूज़र गाइड](../../../docs/User-guide.md#workspace) देखें।
 
 <p align="center">
-  <img src="../../../docs/images/workspace-search-preview.png" width="650" alt="एकीकृत local workspace search, synthetic document और task नतीजों के साथ" />
-  <br /><sub>Workspace search निजी रूप से चलता है और किसी मॉडल call का इस्तेमाल नहीं करता।</sub>
+  <img src="../../../docs/images/workspace-search-preview.png" width="650" alt="एकीकृत लोकल वर्कस्पेस खोज में उदाहरण दस्तावेज़ और कार्य नतीजे" />
+  <br /><sub>वर्कस्पेस की खोज निजी तौर पर चलती है और मॉडल को कोई कॉल नहीं करती।</sub>
 </p>
 
-**Chip personal notes:** वैकल्पिक, चुने गए provider के लिए owner-लिखित local
-वरीयताएँ। notes की समीक्षा/संपादन करें और उन्हें अगले एक Mac जवाब में स्पष्ट रूप से
-शामिल करें; कोई automatic memory mining, cross-provider sharing या
-remote-device grant नहीं।
+**Chip personal notes:** चुने गए सेवा प्रदाता के लिए मालिक द्वारा लिखी गई
+वैकल्पिक लोकल प्राथमिकताएँ। नोट देखें या बदलें और अगले एक Mac जवाब में उन्हें
+स्पष्ट रूप से शामिल करें। अपने आप मेमोरी खोजना, अलग प्रदाताओं के बीच साझा करना
+या रिमोट डिवाइस को अनुमति देना शामिल नहीं है।
 
 ### MiniChips Team review
 
-MiniChips room में **Team review** इस्तेमाल करके कई स्वतंत्र contributors और,
-वैकल्पिक रूप से, अलग अंतिम synthesizer चुनें। हर एक को वही brief मिलता है,
-पिछली रिपोर्टों से प्रभावित हुए बिना; फिर synthesizer पूरे हुए योगदानों को जोड़ता
-है और असहमति या बाकी verification बताता है। भेजने से पहले recipient plan की
-समीक्षा करें, अधूरे काम को रोकें या फिर चलाएँ, और Artifacts में attributable
-task report save करें। local HTTP routes एक समय में दो या तीन स्वतंत्र
-requests स्पष्ट रूप से चला सकते हैं; compatible server उन्हें कतार में लगा सकता है। Apple
-Intelligence serial execution इस्तेमाल करता है। आंशिक batch कभी अपने आप दोबारा
-नहीं चलता और अधूरी रिपोर्टों को synthesizing नहीं करता। retry मूल parallel
-route और profile की जाँच करता है।
+MiniChips कमरे में **Team review** से कई स्वतंत्र योगदानकर्ता चुनें और चाहें तो
+नतीजों को जोड़ने के लिए एक अलग अंतिम समेकक चुनें। सभी को वही संक्षिप्त विवरण
+मिलता है, पिछली रिपोर्टों का असर पड़े बिना। समेकक उनके पूरे हुए योगदानों को
+जोड़ता है और असहमति या बाकी सत्यापन बताता है। भेजने से पहले प्राप्तकर्ताओं की
+योजना देखें, अधूरा काम रोकें या फिर शुरू करें और Artifacts में योगदान की पहचान
+वाली कार्य रिपोर्ट सहेजें।
+लोकल HTTP रूट पर एक साथ दो या तीन स्वतंत्र अनुरोध स्पष्ट रूप से चलाए जा सकते
+हैं; संगत सर्वर उन्हें अपनी कतार में रख सकता है। Apple Intelligence बारी-बारी
+से अनुरोध चलाता है। आंशिक समूह अपने आप दोबारा नहीं चलता और अधूरी रिपोर्टों को
+जोड़ता नहीं। दोबारा प्रयास करने पर मूल समानांतर रूट और प्रोफ़ाइल की पुष्टि होती है।
 
-सामान्य sequential handoffs और निजी teammate बातचीत पहले की तरह उपलब्ध हैं।
-structured team reviews में retry मूल turn profiles और मॉडल बरकरार रखता है।
-अधूरे teammate की भूमिका, निर्देश या हल किया गया मॉडल बदल गया हो तो वे विकल्प
-वापस लाएँ या नई review शुरू करें। सामान्य sequential handoff अधूरे काम के लिए
-मौजूदा profiles/मॉडल ले सकता है, इसलिए runs की तुलना से पहले report attribution
-देखें। [MiniChips workflow guide](../../../docs/User-guide.md#minichips).
+सामान्य क्रमिक हस्तांतरण और साथियों से निजी बातचीत पहले की तरह उपलब्ध हैं।
+संरचित टीम समीक्षा में दोबारा प्रयास करने पर मूल चरण की प्रोफ़ाइल और मॉडल बने
+रहते हैं। अधूरे साथी की भूमिका, निर्देश या तय मॉडल बदल गए हों तो पुराने विकल्प
+बहाल करें या नई समीक्षा शुरू करें। सामान्य क्रमिक हस्तांतरण अधूरे काम के लिए
+मौजूदा प्रोफ़ाइल और मॉडल ले सकता है; इसलिए रन की तुलना से पहले रिपोर्ट में
+योगदानकर्ता की पहचान देखें। [MiniChips कार्यप्रवाह गाइड](../../../docs/User-guide.md#minichips)।
 
 <p align="center">
-  <img src="../../../docs/images/minichips-plan-preview.png" width="720" alt="तीन चुने हुए teammates, एक स्वतंत्र review plan और एक draft task वाला MiniChips team room" />
-  <br /><sub>synthetic task text और local model labels वाला MiniChips review plan।</sub>
+  <img src="../../../docs/images/minichips-plan-preview.png" width="720" alt="तीन चुने हुए साथी, स्वतंत्र समीक्षा योजना और कार्य के ड्राफ़्ट वाला MiniChips टीम कमरा" />
+  <br /><sub>उदाहरण कार्य टेक्स्ट और लोकल मॉडल लेबल के साथ MiniChips समीक्षा योजना।</sub>
 </p>
 
 ### प्रमाण के साथ कोडिंग
 
-नए chat से **Code** (⌘6) आज़माएँ। **Create practice project…** दो छोटी Python
-चुनौतियाँ देता है। **Count pages** चुनें, temporary folder में हर फ़ाइल देखें,
-फिर **Review guided repair** चुनें। पाँच-पाँच entries वाले पन्नों पर ग्यारह
-records को तीन पन्नों की ज़रूरत होनी चाहिए। baseline देखें कि मूल कोड कहाँ एक
-खो देता है।
+नई चैट से **Code** (⌘6) आज़माएँ। **Create practice project…** में दो छोटी
+Python चुनौतियाँ हैं। **Count pages** चुनें, अस्थायी फ़ोल्डर में हर फ़ाइल देखें
+और फिर **Review guided repair** चुनें। पाँच रिकॉर्ड प्रति पन्ने के हिसाब से
+ग्यारह रिकॉर्ड के लिए तीन पन्ने चाहिए। बेसलाइन जाँच में देखें कि मूल कोड एक
+पन्ना कहाँ छोड़ देता है।
 
 अपने भरोसेमंद folder के लिए **More → Code → Guided coding task** खोलें।
 
-1. project, संबंधित मौजूदा फ़ाइलें और एक समर्थित named check चुनें।
-2. सटीक command देखें और baseline run approve करें।
-3. बदलाव draft करें, या local model को केवल अपने समीक्षित source snapshots और
-   असली test-output excerpt से replacements सुझाने दें।
-4. हर diff देखें। योग्य Python प्रस्तावों के लिए **Test a copy…** लिखने से पहले
-   bundled restricted worker में एक protected unittest चलाने देता है। आप editor
-   पर लौट सकते हैं या edit को स्पष्ट रूप से लागू कर सकते हैं।
-5. verification run अलग से approve करें। असली exit status देखें और यह भी कि
-   runner ने चलाई गई tests बताई या नहीं। शून्य मेल खाती tests या बिना पुष्टि
-   हुई output count समर्थित named check नहीं है। वह fail हो तो, जहाँ प्रमाण
-   सहारा दे, अधिकतम तीन owner-controlled repair rounds उपलब्ध हैं।
+1. प्रोजेक्ट, संबंधित मौजूदा फ़ाइलें और नाम से निर्दिष्ट कोई समर्थित जाँच चुनें।
+2. सटीक कमांड देखें और बेसलाइन रन की मंज़ूरी दें।
+3. खुद बदलाव लिखें या लोकल मॉडल को केवल आपके समीक्षा किए गए सोर्स स्नैपशॉट
+   और वास्तविक टेस्ट आउटपुट के अंश के आधार पर बदलाव सुझाने दें।
+4. हर diff की समीक्षा करें। योग्य Python प्रस्तावों के लिए **Test a copy…**
+   लिखने से पहले बंडल किए गए प्रतिबंधित worker में एक सुरक्षित unittest चलाता
+   है। आप संपादक पर लौट सकते हैं या बदलाव को स्पष्ट मंज़ूरी देकर लागू कर सकते हैं।
+5. सत्यापन रन की अलग से मंज़ूरी दें। वास्तविक exit status देखें और जाँचें कि
+   runner ने टेस्ट चलने की रिपोर्ट दी है या नहीं। नाम से मेल खाने वाले शून्य
+   टेस्ट या अपुष्ट आउटपुट संख्या सत्यापित जाँच नहीं मानी जाती। जाँच विफल हो तो,
+   प्रमाण उपलब्ध होने पर, मालिक की देखरेख में अधिकतम तीन सुधार चरण उपलब्ध हैं।
 
-**Save checkpoint… → Minimal JSON** commands, paths, logs, goals या project
-text के बिना फ़ाइल संख्याएँ और देखे गए नतीजे दर्ज करता है। **Preview receipt…**
-वही सारांश दिखाता है जो iPhone companion offline पढ़ सकता है। export एक बीते
-हए run का वर्णन करता है; चलाने, संपादित करने या pair करने की कोई authority नहीं
-ले जाता।
+**Save checkpoint… → Minimal JSON** कमांड, पाथ, लॉग, लक्ष्य या प्रोजेक्ट
+टेक्स्ट के बिना फ़ाइलों की संख्या और देखे गए नतीजे दर्ज करता है। **Preview receipt…**
+वही सारांश दिखाता है जिसे iPhone companion ऑफ़लाइन पढ़ सकता है। एक्सपोर्ट पिछले
+रन का विवरण है; यह चलाने, संपादन या पेयरिंग की कोई अनुमति नहीं देता।
 
-Code-specific settings से आप project bytes बदले बिना font size, syntax colors,
-line number gutter और default indentation ढाल सकते हैं।
-
-<p align="center">
-  <img src="../../../docs/images/code-settings-preview.png" width="380" alt="Native Code settings, जिसमें font size, gutter, syntax और indentation controls हैं" />
-  <br /><sub>native Code editor वरीयताएँ, synthetic source के साथ कैप्चर की गईं।</sub>
-</p>
-
-native Code workspace में tabs, syntax-colored source और line numbers, Find,
-indentation तथा native undo/redo वाला working-copy editor है। working copy
-सहेजने पर सटीक diff खुलता है; यह चुपचाप project नहीं बदलता। Guided task एक
-repair दिखाने से पहले स्पष्ट रूप से समीक्षित named test या योग्य isolated Python
-observation माँग सकता है।
+Code की खास सेटिंग में प्रोजेक्ट के मूल बाइट बदले बिना फ़ॉन्ट का आकार, syntax
+के रंग, लाइन नंबर का किनारा और डिफ़ॉल्ट indentation बदला जा सकता है।
 
 <p align="center">
-  <img src="../../../docs/images/coding-workspace-preview.png" width="720" alt="Native Chipmunk Code workspace, जिसमें guided task, file tabs, syntax-colored source और स्पष्ट review controls हैं" />
-  <br /><sub>असली native Code workspace, disposable synthetic source के साथ कैप्चर किया गया।</sub>
+  <img src="../../../docs/images/code-settings-preview.png" width="380" alt="नैटिव Code की सेटिंग में फ़ॉन्ट आकार, किनारा, syntax और indentation नियंत्रण" />
+  <br /><sub>उदाहरण सोर्स कोड के साथ कैप्चर की गई नैटिव Code संपादक सेटिंग।</sub>
 </p>
 
-Code में यह भी है — मौजूदा project folder के भीतर एक समीक्षित source/text फ़ाइल
-का सीधा नया निर्माण, पहचाने गए diagnostic navigation, और जहाँ सहेजी फ़ाइल versions
-अभी भी मेल खाते हैं वहाँ journal-backed multi-file recovery/undo।
+नैटिव Code वर्कस्पेस में टैब, रंगों से हाइलाइट किया गया सोर्स और लाइन नंबर,
+Find, indentation तथा नैटिव undo/redo वाला वर्किंग-कॉपी संपादक है। वर्किंग कॉपी
+सहेजने पर सटीक diff खुलता है; इससे प्रोजेक्ट चुपचाप नहीं बदलता। Guided task
+सुधार दिखाने से पहले स्पष्ट रूप से समीक्षा किए गए नामित टेस्ट या योग्य पृथक
+Python जाँच का अवलोकन माँग सकता है।
 
-edit journal सटीक-version recovery और सहेजे गए edits का undo सँभालता है।
-Guided task recovery देखे गए goal/path/runner setup, सीमाबद्ध receipts और file
-fingerprints सहेजता है; setup restore करने के लिए फिर भी नई source review और
-baseline चाहिए। कोई पिछली approval दोबारा इस्तेमाल नहीं होती। **Plan** केवल
-समीक्षित candidates माँगता है, स्पष्ट source preview के साथ। **Git history**
-read-only local commit/branch तुलनाएँ और सीमाबद्ध, source-free copy summaries
-देता है; **Working changes** अलग से समीक्षित index-only unstage और सटीक saved
-undo देता है, disk files बदले बिना। **Project Search** सटीक-version
-text/symbol navigation देता है।
+<p align="center">
+  <img src="../../../docs/images/coding-workspace-preview.png" width="720" alt="नैटिव Chipmunk Code वर्कस्पेस में guided task, फ़ाइल टैब, syntax रंग और स्पष्ट समीक्षा नियंत्रण" />
+  <br /><sub>अस्थायी उदाहरण सोर्स के साथ कैप्चर किया गया असली नैटिव Code वर्कस्पेस।</sub>
+</p>
 
-मॉडल के सुझाने भर से कुछ लागू या दोहराया नहीं जाता। check runner समर्थित command
-presets इस्तेमाल करता है, कोई मनमानी model-generated shell commands नहीं।
-Project scripts आपकी account की permissions से चलते हैं; checks केवल भरोसेमंद
-projects में चलाएँ। बदलाव और test नतीजे ख़ुद देखें।
+Code में मौजूदा प्रोजेक्ट फ़ोल्डर के भीतर समीक्षा की गई एक नई सोर्स या टेक्स्ट
+फ़ाइल का exclusive creation, पहचाने गए diagnostics तक सीधे जाने का विकल्प
+और सहेजे गए फ़ाइल संस्करण मेल खाने पर जर्नल के आधार पर कई फ़ाइलों की रिकवरी
+और undo की सुविधा भी है।
 
-Gradle और Maven checks के लिए compatible local JDK और executable runner या
-समर्थित project wrapper चाहिए। Rust और Go checks offline dependency settings
-इस्तेमाल करते हैं; pytest के लिए installed runner और स्पष्ट root configuration
-चाहिए। .NET VSTest और build-only presets के लिए कोई अस्पष्टता न रखने वाला root
-manifest और पहले restore किए dependencies चाहिए। Offline flags network sandbox
-नहीं हैं; build code और wrapper bootstrap Mac account की permissions रखते हैं।
+संपादन जर्नल सटीक संस्करण की रिकवरी और सहेजे गए संपादन का undo सँभालता है।
+Guided task recovery समीक्षा किए गए लक्ष्य, पाथ और runner सेटअप, सीमित रसीदें
+और फ़ाइल fingerprints सहेजती है। पुराने सेटअप पर लौटने के बाद भी सोर्स की
+नई समीक्षा और बेसलाइन ज़रूरी हैं; पिछली मंज़ूरी दोबारा इस्तेमाल नहीं होती।
+**Plan** सटीक सोर्स प्रीव्यू के साथ केवल समीक्षा किए गए candidate माँगता है।
+**Git history** लोकल commit और branch की read-only तुलना तथा सोर्स के बिना
+सीमित कॉपी योग्य सारांश देता है। **Working changes** अलग से समीक्षा करके केवल
+index से unstage करने और सहेजा गया सटीक undo करने देता है, डिस्क फ़ाइलें बदले
+बिना। **Project Search** सटीक संस्करण के टेक्स्ट और symbols तक जाने देता है।
+
+सिर्फ़ मॉडल के सुझाव से कोई बदलाव लागू नहीं होता, न ही जाँच दोहराई जाती है।
+Check runner समर्थित कमांड presets इस्तेमाल करता है, मॉडल द्वारा बनाए गए मनमाने
+shell commands नहीं। प्रोजेक्ट स्क्रिप्ट आपके खाते की अनुमतियों के साथ चलती हैं;
+केवल भरोसेमंद प्रोजेक्ट की जाँच चलाएँ। बदलावों और टेस्ट नतीजों की खुद समीक्षा करें।
+
+Gradle और Maven की जाँचों के लिए संगत लोकल JDK और executable runner या
+समर्थित प्रोजेक्ट wrapper चाहिए। Rust और Go की जाँचें ऑफ़लाइन dependency
+सेटिंग इस्तेमाल करती हैं; pytest के लिए इंस्टॉल किया हुआ runner और स्पष्ट root
+configuration चाहिए। .NET VSTest और केवल build वाले presets में स्पष्ट root
+manifest और पहले से restore की गई dependencies चाहिए। ऑफ़लाइन फ़्लैग नेटवर्क
+sandbox नहीं हैं; build code और wrapper bootstrap Mac खाते की अनुमतियों के
+साथ चलते हैं।
 
 [Real-task coding guide](../../../docs/Coding-real-task-guide.md) ·
 [मौजूदा roadmap और benchmark plan](../../../docs/ROADMAP-delivery-audit.md) · [Reproducible coding comparison fixtures](../../../docs/Coding-comparison-fixtures.md)
 
 ### Code Subagents
 
-मौजूदा implementation Code में **Subagents** जोड़ती है, जो स्पष्ट रूप से चुने गए source
-snapshots (अधिकतम छह फ़ाइलें, 48 KB) के guided review के लिए है। 2–6 अलग
-reviewer भूमिकाएँ चुनें, sources और प्रस्तावित call count देखें, फिर सीमाबद्ध
-review approve करें। हर भूमिका को स्वतंत्र context मिलता है। Apple Intelligence
-serially चलता है; compatible local HTTP route पर दो या तीन contributor की wave
-स्पष्ट रूप से चुनें। server requests कतार में लगा सकता है। वैकल्पिक synthesis तभी चलता
-है जब सभी ज़रूरी contributors सफल हों। review रोकें या उसका attributed नतीजा
-Artifacts में save करें। 24 तक scoped reports completed और interrupted स्थिति के
-साथ locally checkpoint होते हैं, inspect/rename/delete और स्पष्ट Artifact export
-के साथ — कभी automatic replay नहीं। Subagents tests नहीं चलाते, फ़ाइलें संपादित
-नहीं करते, tools नहीं बुलाते, messages नहीं भेजते और बाहरी writes नहीं करते।
-local fixture tests और एक असली Apple on-device reviewer/synthesis task ने
-स्वतंत्र calls और artifact handoff verify किए। मॉडल की खोजें फिर भी मानव
-सत्यापन माँगती हैं। Parallel reviews अलग streams और टिकाऊ आंशिक checkpoints
-देते हैं, automatic retry या गति की गारंटी नहीं। यह autonomous coding नहीं है
-और OpenCode/Grok parity का प्रमाण भी नहीं।
+मौजूदा संस्करण में Code का **Subagents** विकल्प स्पष्ट रूप से चुने गए सोर्स
+स्नैपशॉट (अधिकतम छह फ़ाइलें, 48 KB) की निर्देशित समीक्षा करता है। 2–6 अलग
+समीक्षक भूमिकाएँ चुनें, सोर्स और प्रस्तावित कॉल की संख्या देखें और इस सीमित
+समीक्षा की मंज़ूरी दें। हर भूमिका को स्वतंत्र संदर्भ मिलता है। Apple
+Intelligence बारी-बारी से चलता है; संगत लोकल HTTP रूट पर दो या तीन योगदानकर्ता
+एक साथ चुन सकते हैं। सर्वर अनुरोधों को कतार में रख सकता है। वैकल्पिक समेकन तब
+ही चलता है जब सभी ज़रूरी योगदान सफल हों। समीक्षा रोकें या योगदानकर्ता की पहचान
+वाला नतीजा Artifacts में सहेजें।
+अधिकतम 24 सीमित दायरे वाली रिपोर्टें, पूरी या बीच में रुकी स्थिति समेत, लोकल
+चेकपॉइंट में सहेजी जाती हैं। उन्हें देख, नाम बदल, हटा या साफ़ मंज़ूरी से Artifact
+के रूप में एक्सपोर्ट कर सकते हैं; वे अपने आप फिर नहीं चलतीं। Subagents टेस्ट
+नहीं चलाते, फ़ाइलें नहीं बदलते, टूल नहीं बुलाते, संदेश नहीं भेजते और बाहरी सेवाओं
+में नहीं लिखते।
+लोकल फ़िक्स्चर टेस्ट और Apple के असली on-device समीक्षक व परिणाम-समेकन कार्य
+में स्वतंत्र कॉल और Artifact हस्तांतरण की पुष्टि हुई है। मॉडल के निष्कर्षों की
+मानवीय जाँच अब भी ज़रूरी है। समानांतर समीक्षा अलग-अलग स्ट्रीम और टिकाऊ आंशिक
+चेकपॉइंट देती है; अपने आप दोबारा प्रयास या गति की गारंटी नहीं देती। यह स्वायत्त
+कोडिंग या OpenCode/Grok के बराबर होने का प्रमाण नहीं है।
 
 ## मॉडल विकल्प
 
-| मॉडल source | Setup | inference कहाँ चलता है |
+| मॉडल का स्रोत | सेटअप | अनुमान (inference) कहाँ चलता है |
 | --- | --- | --- |
-| Apple Intelligence | मॉडल picker में Apple Intelligence select करें, जब वह उपलब्ध हो। | Mac पर Apple का on-device system model |
-| Compatible local models | एक loopback OpenAI-compatible server जोड़ें (उदाहरण के लिए oMLX, Ollama या LM Studio) और मॉडल चुनें। | आपका चुना हुआ local server |
-| OpenAI / Anthropic / Gemini / Grok API | अपना API key दें और हर प्रस्तावित cloud request देखें। वैकल्पिक रूप से इस Mac पर Keychain में key याद रखें; दोबारा स्पष्ट रूप से reconnect करें। | चुना गया बाहरी provider; शुल्क लग सकते हैं |
+| Apple Intelligence | उपलब्ध होने पर मॉडल चयन में Apple Intelligence चुनें। | Apple का on-device सिस्टम मॉडल, आपके Mac पर |
+| संगत लोकल मॉडल | एक loopback OpenAI-compatible सर्वर जोड़ें (जैसे oMLX, Ollama या LM Studio) और मॉडल चुनें। | आपका चुना हुआ लोकल सर्वर |
+| OpenAI / Anthropic / Gemini / Grok API | अपनी API key दें और हर प्रस्तावित क्लाउड अनुरोध की समीक्षा करें। चाहें तो इस Mac के Keychain में key सहेजें; दोबारा स्पष्ट रूप से कनेक्ट करें। | चुना गया बाहरी प्रदाता; शुल्क लग सकता है |
 
-Chipmunk के local oMLX/Qwen और Apple on-device workflows verify हो चुके हैं।
-server, मॉडल और tool की संगतता चुने गए runtime पर निर्भर है; यह तालिका यह नहीं
-सूचित करती कि हर मॉडल या configuration qualified है। Cloud requests वैकल्पिक हैं,
-और local inference से किसी भुगतान वाले route पर अपने आप बदलाव नहीं होता। वैकल्पिक
-Gemini और Grok text routes तथा प्रति-provider याद रखी गई key का workflow local
-synthetic transports से verify हुए हैं, live भुगतान वाले accounts से नहीं। Chat
-subscriptions से API access अपने आप नहीं मिलता।
+Chipmunk में लोकल oMLX/Qwen और Apple on-device कार्यप्रवाह परखे गए हैं। सर्वर,
+मॉडल और टूल की संगतता चुने गए runtime पर निर्भर है; तालिका का मतलब यह नहीं
+कि हर मॉडल या कॉन्फ़िगरेशन सत्यापित है। क्लाउड अनुरोध वैकल्पिक हैं और लोकल
+inference से भुगतान वाले रूट पर अपने आप नहीं बदला जाता। वैकल्पिक Gemini और
+Grok टेक्स्ट रूट तथा हर प्रदाता की सहेजी key वाले कार्यप्रवाह का सत्यापन स्थानीय
+कृत्रिम transport से हुआ है, वास्तविक भुगतान वाले खातों से नहीं। चैट
+सब्सक्रिप्शन से अपने आप API की पहुँच नहीं मिलती।
 
-**Apple on-device usage:** Apple local मॉडल के लिए
-[प्रति-request inference शुल्क नहीं बताता](https://www.apple.com/newsroom/2025/09/apples-foundation-models-framework-unlocks-new-intelligent-app-experiences/),
-और कोई निश्चित foreground message allowance प्रकाशित नहीं है।
-[System conditions काम को rate-limit कर सकती हैं](https://developer.apple.com/videos/play/wwdc2026/8016/?time=977).
-Chipmunk के built-in Apple route के लिए अलग API key नहीं चाहिए। उसके लिए macOS 26
-या उसके बाद, eligible Mac, चालू Apple Intelligence और उसके language assets तैयार
-होंना ज़रूरी है। Context size, भाषा समर्थन, मॉडल की उपलब्धता, system resources और
-concurrency फिर भी सीमाएँ लगाते हैं। यह असीमित context या बिना रुके generation की
-गारंटी नहीं है, और Chipmunk इस फ़ीचर के लिए Apple के Private Cloud Compute route
-का इस्तेमाल नहीं करता।
+**Apple on-device का उपयोग:** Apple के दस्तावेज़ के अनुसार लोकल मॉडल पर
+[प्रति-अनुरोध inference शुल्क नहीं है](https://www.apple.com/newsroom/2025/09/apples-foundation-models-framework-unlocks-new-intelligent-app-experiences/)।
+फ़ोरग्राउंड संदेशों की कोई तय प्रकाशित संख्या नहीं है, लेकिन
+[सिस्टम की स्थितियाँ अनुरोधों की दर सीमित कर सकती हैं](https://developer.apple.com/videos/play/wwdc2026/8016/?time=977)।
+Chipmunk के बिल्ट-इन Apple रूट के लिए अलग API key नहीं चाहिए। macOS 26 या
+उससे नया संस्करण, योग्य Mac, चालू Apple Intelligence और तैयार भाषा संसाधन
+ज़रूरी हैं। संदर्भ का आकार, भाषा समर्थन, मॉडल उपलब्धता, सिस्टम संसाधन और
+एक साथ चलने वाले अनुरोधों की अपनी सीमाएँ हैं। यह असीमित संदर्भ या बिना रुकावट
+जवाब की गारंटी नहीं है। इस सुविधा के लिए Chipmunk Apple के Private Cloud
+Compute का इस्तेमाल नहीं करता।
 
 [मॉडल setup, credentials और billing विवरण](../../../docs/User-guide.md#model-choices)
 
-Chipmunk द्वारा दर्ज की गई संख्याएँ, provider के बताने पर असली token usage, और
-चुनने योग्य rolling request limit देखने के लिए **More → Stats** (या `/stats`)
-खोलें। अनजान provider quotas या allowance नवीनीकरण समय अनजाने ही रहते हैं; app
-cap बदलने से बाहरी subscription, bill या provider limit नहीं बदलती।
+Chipmunk में दर्ज अनुरोधों की संख्या, सेवा प्रदाता द्वारा रिपोर्ट किए गए
+वास्तविक टोकन और हाल की अवधि के लिए अपनी चुनी अनुरोध सीमा देखने के लिए
+**More → Stats** (या `/stats`) खोलें। अज्ञात प्रदाता कोटा या कोटा नवीनीकरण का समय
+अज्ञात ही रहता है। ऐप की सीमा बदलने से बाहरी सब्सक्रिप्शन, बिल या प्रदाता की
+सीमा नहीं बदलती।
 
 ## Plugins
 
-Extensions स्पष्ट project grants और service connections इस्तेमाल करते हैं।
-समीक्षित writes की permission searches से अलग है और वे one-use फ़ैसले हैं।
+एक्सटेंशन के लिए प्रोजेक्ट की स्पष्ट अनुमति और सेवा कनेक्शन चाहिए। समीक्षा के
+बाद लिखने की अनुमतियाँ खोज से अलग हैं और हर मंज़ूरी सिर्फ़ एक कार्रवाई के लिए है।
 
-| Integration | उपलब्ध workflows |
+| इंटीग्रेशन | उपलब्ध काम |
 | --- | --- |
-| GitHub | issues/PRs खोजें और diffs देखें; authorized GitHub CLI connection से समीक्षित issue creation और issue/PR comments। |
-| Gmail | threads खोजें; drafts देखें और बनाएँ, या authorized manual token से एक recipient वाली email की स्पष्ट रूप से पुष्टि करें।
-| Slack | अनुमत messages खोजें; अपने सदस्य वाले मौजूदा, non-shared channel में एक अलग message देखें और पोस्ट करें। |
-| Linear | issues खोजें; authorized team में एक issue देखें और बनाएँ। |
-| Sentry | organization errors खोजें; जुड़े हुए organization में एक issue comment देखें और जोड़ें। |
-| Context7 | library documentation और examples देखें। |
-| Brave Search | web result links और snippets लाएँ। |
+| GitHub | issues/PR खोजें और उनके diff देखें; अधिकृत GitHub CLI कनेक्शन से समीक्षा के बाद issue बनाएँ और issue/PR में टिप्पणी करें। |
+| Gmail | संवाद खोजें; ड्राफ़्ट की समीक्षा करके बनाएँ या अधिकृत मैन्युअल टोकन से एक प्राप्तकर्ता वाले ईमेल की स्पष्ट पुष्टि करें। |
+| Slack | अनुमत संदेश खोजें; जिस मौजूदा गैर-साझा चैनल के आप सदस्य हैं, उसमें समीक्षा करके एक स्वतंत्र संदेश पोस्ट करें। |
+| Linear | issues खोजें; अधिकृत टीम में समीक्षा करके issue बनाएँ। |
+| Sentry | संगठन की त्रुटियाँ खोजें; जुड़े संगठन में issue की समीक्षा करके एक टिप्पणी जोड़ें। |
+| Context7 | लाइब्रेरी के दस्तावेज़ और उदाहरण खोजें। |
+| Brave Search | वेब खोज के परिणामों के लिंक और अंश प्राप्त करें। |
 
-account configure करने से पहले
-[service table और connection guide](../../../docs/User-guide.md#plugins) पढ़ें।
-हर write के लिए स्पष्ट project-level grant, provider permissions वाला मौजूदा
-owner-प्रदत्त token (या authorized GitHub CLI login), और सटीक, एक-बार की approval
-चाहिए। Chipmunk अपने आप broader permissions नहीं माँगता। Search-only connections
-read-only रहते हैं; Brave और Context7 में write actions नहीं हैं। Bulk sends,
-Slack DMs/shared-channel posts, मनमानी API mutations, PR review submission और
-अन्य अनलेखित writes समर्थित नहीं हैं। live provider-account qualification फिर भी
-अलग है।
+खाता सेट अप करने से पहले [सेवा तालिका और कनेक्शन गाइड](../../../docs/User-guide.md#plugins)
+पढ़ें। हर लिखने वाली कार्रवाई के लिए प्रोजेक्ट-स्तर की स्पष्ट अनुमति, ज़रूरी
+प्रदाता अनुमतियों वाला मालिक द्वारा दिया गया मौजूदा टोकन (या अधिकृत GitHub CLI
+लॉगिन) और सिर्फ़ उसी कार्रवाई की एक बार की सटीक मंज़ूरी चाहिए। Chipmunk अपने आप
+और अधिक अनुमतियाँ नहीं माँगता। सिर्फ़ खोज वाले कनेक्शन read-only रहते हैं; Brave
+और Context7 में लिखने की सुविधा नहीं है। एक साथ कई जगह भेजना, Slack के DM या
+साझा चैनल में पोस्ट करना, मनमाने API बदलाव, PR समीक्षा सबमिशन और दस्तावेज़ों
+में न बताई गई दूसरी लिखने वाली कार्रवाइयाँ समर्थित नहीं हैं। असली प्रदाता खातों
+पर सत्यापन अभी अलग से किया जाना है।
 
-एक अलग native **Plugins → On this Mac · Calendar & Reminders** adapter स्पष्ट OS
-authorization, सीमाबद्ध local agenda review और अलग-अलग approve की गई
-event/reminder creation सँभालता है। यह मौजूदा items को edit/delete नहीं करता और
-invitations नहीं बनाता। चुने गए calendar accounts बाहर से sync हो सकते हैं; OS
-permission और live account व्यवहार की अब भी qualification बाकी है।
-[native agenda guide](../../../docs/User-guide.md#native-calendar-and-reminders)
+नैटिव **Plugins → On this Mac · Calendar & Reminders** एडाप्टर स्पष्ट OS
+अनुमति से सीमित लोकल एजेंडा की समीक्षा और अलग-अलग मंज़ूर किए गए इवेंट या रिमाइंडर
+बनाने देता है। यह मौजूदा आइटम बदलता या मिटाता नहीं और निमंत्रण भी नहीं बनाता।
+चुने गए कैलेंडर खाते बाहरी सेवाओं से sync हो सकते हैं। OS अनुमति और वास्तविक
+खाते में व्यवहार का सत्यापन अभी बाकी है। [नैटिव एजेंडा गाइड](../../../docs/User-guide.md#native-calendar-and-reminders)
 देखें।
 
-अपने extensions के लिए **Plugins → Manage custom plugins…** खोलकर एक local
-loopback HTTP MCP server register करें, उसके advertised tools खोजें, पूरा
-descriptor और सटीक JSON arguments देखें, और एक call स्पष्ट रूप से approve करें। local
-protocol path एक disposable echo server और fixture tests दोनों से verify हुआ है।
-यह कोई generic remote connector या automatic tool runner नहीं है; custom servers
-को उनका मालिक ही चालू करता है, और उनके अपने actions दूसरी files या networks तक
-पहुँच सकते हैं। कोई मनमानी headers या automatic tool calls नहीं।
+अपने एक्सटेंशन के लिए **Plugins → Manage custom plugins…** से लोकल loopback
+HTTP MCP सर्वर रजिस्टर करें, उसके घोषित टूल खोजें, पूरे descriptor और सटीक
+JSON arguments देखें और एक कॉल की स्पष्ट मंज़ूरी दें। लोकल प्रोटोकॉल का परीक्षण
+अस्थायी echo सर्वर और फ़िक्स्चर टेस्ट दोनों से किया गया है। यह सामान्य रिमोट
+कनेक्टर या स्वचालित टूल runner नहीं है। कस्टम सर्वर मालिक को खुद चालू करने हैं,
+और उनकी कार्रवाइयाँ अन्य फ़ाइलों या नेटवर्क तक पहुँच सकती हैं। मनमाने headers
+या अपने आप टूल कॉल नहीं होते।
 
 ## डेटा, निजता और अनुमतियाँ
 
-- local routes आपका चुना हुआ host और local library इस्तेमाल करते हैं। Cloud
-  requests और plugin searches स्पष्ट रूप से अपने destinations बताते हैं।
-- project folder जोड़ने से मॉडल तक बिना शर्त पहुँच नहीं मिलती। उन्हें भेजने से
-  पहले फ़ाइल सामग्री या चुने हुए excerpts देखें।
-- Device Link locally बँधता है; किसी भी remote access के लिए आपका अपना निजी
-  connection, मेल खाता fingerprint और स्पष्ट device grant चाहिए।
-- Scheduled काम तभी चलता है जब Chipmunk खुला हो और उसका Mac उपलब्ध हो।
-- मॉडल output और tool results को authorization या पूरे हुए काम का प्रमाण नहीं
-  माना जाता।
+- लोकल रूट चुने गए होस्ट और लोकल लाइब्रेरी का इस्तेमाल करते हैं। क्लाउड अनुरोध
+  और प्लगइन खोज अपने गंतव्य स्पष्ट रूप से बताते हैं।
+- प्रोजेक्ट फ़ोल्डर जोड़ने का मतलब मॉडल को असीमित पहुँच देना नहीं है। फ़ाइलों की
+  सामग्री या चुने हुए अंश भेजने से पहले देखें।
+- Device Link स्थानीय रूप से bind होता है। रिमोट पहुँच के लिए अपना निजी
+  कनेक्शन, मेल खाता fingerprint और स्पष्ट डिवाइस अनुमति चाहिए।
+- शेड्यूल किया गया काम तभी चलता है जब Chipmunk खुला हो और उसका Mac उपलब्ध हो।
+- मॉडल का आउटपुट और टूल का परिणाम किसी कार्रवाई की मंज़ूरी या उसके पूरा होने का
+  प्रमाण नहीं माना जाता।
 
 ### लाइब्रेरी के बीच artifact ले जाना (qualification लंबित)
 
-किसी artifact के options menu से **Export portable artifact…** इस्तेमाल करें।
-मौजूदा title, type और text export करें; वैकल्पिक रूप से saved versions या copied
-source evidence भी शामिल करें। अलग `.chipartifact` copy encrypted नहीं है, इसलिए
-चुने गए fields और destination देख लें। Artifacts में
-**Transfer → Import portable artifact…** चुनें, preview देखें और उसे नए unlinked
-artifact के रूप में import करें। मौजूदा artifacts कभी overwrite नहीं होते, और
-उस copy में project access, pins, local identities या provider credentials नहीं
-होते। सामान्य editors के लिए plain-text export पहले की तरह उपलब्ध है।
+Artifact के विकल्प मेनू से **Export portable artifact…** चुनें। मौजूदा शीर्षक,
+प्रकार और टेक्स्ट एक्सपोर्ट करें; चाहें तो सहेजे संस्करण या स्रोत से कॉपी किया हुआ
+प्रमाण भी शामिल करें। अलग `.chipartifact` कॉपी एन्क्रिप्टेड नहीं होती, इसलिए चुने
+फ़ील्ड और गंतव्य की समीक्षा करें। Artifacts में **Transfer → Import portable
+artifact…** चुनें, प्रीव्यू देखें और नए, बिना लिंक वाले Artifact के रूप में
+इंपोर्ट करें। मौजूदा Artifacts कभी overwrite नहीं होते। कॉपी में प्रोजेक्ट की पहुँच,
+पिन, लोकल पहचान या प्रदाता credentials शामिल नहीं होते। आम संपादकों के लिए
+सादे टेक्स्ट में एक्सपोर्ट भी उपलब्ध है।
 
-संबंधित document collection के लिए **Transfer → Export artifact packet…** चुनें
-और 2–20 artifacts स्पष्ट रूप से check करें। मौजूदा text देखें और वैकल्पिक रूप से saved
-versions, copied source notes तथा checked documents के बीच संबंध शामिल करें; ये
-तीनों अतिरिक्त विकल्प default में बंद हैं। बिना encryption वाला `.chippacket`
-(16 MB सीमा) में मूल local IDs, tags, pins, project grants या credentials नहीं
-होते। **Transfer → Import artifact packet…** manifest का preview दिखाता है और
-एक ही transaction में पूरी तरह नई unfiled artifact, revision और source identities
-बनाता है। इन नई copies के बीच केवल शामिल किए गए संबंध ही remap होते हैं। ये
-workflows अंतिम combined-candidate qualification के इंतज़ार में हैं।
+संबंधित दस्तावेज़ों के संग्रह के लिए **Transfer → Export artifact packet…**
+चुनें और स्पष्ट रूप से 2–20 Artifacts पर निशान लगाएँ। मौजूदा टेक्स्ट देखें।
+चाहें तो सहेजे संस्करण, कॉपी किए गए स्रोत नोट और चुने दस्तावेज़ों के आपसी
+संबंध भी शामिल करें; डिफ़ॉल्ट पर ये तीनों विकल्प बंद हैं। बिना एन्क्रिप्शन वाला
+`.chippacket` (16 MB सीमा) मूल लोकल ID, टैग, पिन, प्रोजेक्ट अनुमतियाँ या
+credentials नहीं रखता। **Transfer → Import artifact packet…** manifest का
+प्रीव्यू दिखाता है और एक ही transaction में बिना प्रोजेक्ट से जुड़े नए Artifact,
+संशोधन व स्रोत की पहचान बनाता है। इन नई कॉपियों के बीच सिर्फ़ शामिल किए गए
+संबंध दोबारा जोड़े जाते हैं। इन कार्यप्रवाहों के संयुक्त candidate पर अंतिम
+सत्यापन की प्रतीक्षा है।
 
 ### लाइब्रेरी का backup और restore
 
-**Settings → Data & backup → Back up** से बिना encryption वाली `.chipbackup`
-फ़ाइल export करें। उसे किसी अलग library में restore करें; launch पर library
-चुनें, और चालू करने से पहले रुके हुए restored schedules देखें। backup फ़ाइलों को
-निजी रखें और उन्हें सामान्य bug-report attachments की तरह कभी साझा न करें।
-[backup, restore और recovery निर्देश](../../../docs/User-guide.md#back-up-and-restore-a-library)।
+**Settings → Data & backup → Back up** से बिना एन्क्रिप्शन वाली
+`.chipbackup` फ़ाइल एक्सपोर्ट करें। अलग लाइब्रेरी में restore करें, ऐप खोलते समय
+लाइब्रेरी चुनें और वापस आए रोके गए शेड्यूल की समीक्षा करके ही उन्हें चालू करें।
+बैकअप फ़ाइलें निजी रखें और उन्हें साधारण bug report में कभी साझा न करें।
+[बैकअप, restore और रिकवरी निर्देश](../../../docs/User-guide.md#back-up-and-restore-a-library)।
 
 ## प्रोजेक्ट स्थिति
 
-Chipmunk स्वतंत्र रूप से विकसित होता है और फ़िलहाल एक local Mac candidate के रूप
-में qualified है। इसमें native Swift components और सुरक्षित मूल Node/web
-prototype शामिल हैं। नए development pass में असली test output वाले असली local
-coding fixtures और एक सीमाबद्ध repair workflow शामिल हैं। किसी product-superiority
-या सार्वत्रिक संगतता का दावा नहीं है।
+Chipmunk स्वतंत्र रूप से विकसित किया जा रहा है और अभी लोकल Mac candidate
+के तौर पर सत्यापित है। इसके कार्यान्वयन में नैटिव Swift घटक और मूल संरक्षित
+Node/web प्रोटोटाइप हैं। नवीनतम विकास चरण में वास्तविक टेस्ट आउटपुट वाले लोकल
+कोडिंग फ़िक्स्चर और सीमित सुधार कार्यप्रवाह शामिल हैं। इससे किसी दूसरे उत्पाद
+से बेहतर होने या सभी सिस्टम के साथ संगतता का दावा नहीं किया जाता।
 
 - [1.0.0 preview release notes](../../../docs/Release-notes-1.0.0.md)
 - [प्रगति और verification record](../../../V1_PROGRESS.md)
@@ -505,33 +513,33 @@ coding fixtures और एक सीमाबद्ध repair workflow शाम
 - [Device Link](../../../docs/Workspace-Device-Link.md) · [Single-item Mac Link](../../../docs/Mac-Link.md)
 - [मूल Node prototype के testing notes](../../../docs/User-guide.md#original-nodeweb-prototype)
 
-Physical-device interoperability, live provider/account checks, accessibility और
-बड़ा वितरण अभी भी खुली qualification कदमों में हैं। दोहराए जाने योग्य निष्कर्षों
-के लिए [bug report template](../../../.github/ISSUE_TEMPLATE/bug_report.md)
-इस्तेमाल करें। logs को sanitized रखें और credentials, निजी chats या pairing codes
-कभी न डालें।
+असली डिवाइसों के बीच संगतता, वास्तविक प्रदाता/खाते पर जाँच, एक्सेसिबिलिटी और
+व्यापक वितरण का सत्यापन अभी बाकी है। दोहराए जा सकने वाले निष्कर्षों के लिए
+[बग रिपोर्ट टेम्पलेट](../../../.github/ISSUE_TEMPLATE/bug_report.md) इस्तेमाल करें।
+लॉग से संवेदनशील जानकारी हटाएँ और credentials, निजी चैट या पेयरिंग कोड कभी
+शामिल न करें।
 
 ## मैंने Chipmunk क्यों शुरू किया
 
-मैंने Chipmunk तब शुरू किया, जब मैं अपने Mac Studio पर local मॉडल चला रहा था और
-उसे अपने MacBook से खोलता था। उस workflow में अलग configuration, एक tunnel और
-एक CLI चाहिए थे, और फ़ोन पर वही बातचीत भरोसे से जारी रखना मेरे बस में नहीं था।
-मैं सामान्य सवालों, निजी सहायता और projects के लिए एक ही जगह चाहता था, बिना हर
-बार वह setup दोबारा बनाना पड़े। Chipmunk मेरी कोशिश है उन tools को एक ही
-workspace की तरह महसूस कराने की।
+मैंने Chipmunk की शुरुआत अपने Mac Studio पर लोकल मॉडल चलाने और MacBook
+से उनसे जुड़ने के बाद की। इसके लिए अलग कॉन्फ़िगरेशन, टनल और CLI की ज़रूरत
+पड़ती थी; फ़ोन पर उसी बातचीत को भरोसेमंद ढंग से जारी भी नहीं रख पाता था।
+मैं रोज़मर्रा के सवालों, निजी सहायकों और प्रोजेक्ट के लिए एक ऐसी जगह चाहता था
+जहाँ हर बार सेटअप दोहराना न पड़े। Chipmunk इन टूल को एक ही वर्कस्पेस में
+लाने की मेरी कोशिश है।
 
 ## विकास में श्रेय
 
-Chipmunk में Claude Code का योगदान मेरे locally hosted AI मॉडलों से होता है।
-Claude Code वह tool है जिससे वे मॉडल इस्तेमाल किए जाते हैं।
+Chipmunk में Claude Code का योगदान मेरे लोकल होस्ट किए गए AI मॉडल से होता
+है। Claude Code उन मॉडल के साथ काम करने का टूल है।
 
-Donghui Kim product की दिशा तय करते हैं। AI योगदान को co-author credit से ही
-स्वीकार किया जाता है, और वह तभी जब Donghui स्पष्ट रूप से माँगें। co-author credit default
-में नहीं जोड़ा जाता। विकास और verification
-[progress log](../../../V1_PROGRESS.md) में दर्ज हैं।
+Donghui Kim उत्पाद की दिशा तय करते हैं। AI योगदान के लिए co-author credit
+केवल तब दिया जाता है जब Donghui स्पष्ट रूप से ऐसा कहें; यह अपने आप नहीं
+जोड़ा जाता। विकास और सत्यापन का विवरण
+[प्रगति लॉग](../../../V1_PROGRESS.md) में है।
 
 ## लाइसेंस
 
 [MIT](../../../LICENSE)
 
-<sub>अंग्रेज़ी source commit <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a> से अनूदित; अंग्रेज़ी दस्तावेज़ ही canonical हैं।</sub>
+<sub>मूल अंग्रेज़ी commit <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a> से अनूदित; अंग्रेज़ी दस्तावेज़ ही प्रामाणिक संदर्भ हैं।</sub>
