@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
-/// Render the existing original plush mascot as a new full-body companion.
+/// Render the original full-body plush mascot as a desktop companion.
 /// Only a public activity pose and bounded frame number reach the artwork.
 /// The transparent bitmap is also the hit mask (no invisible window clicks).
 struct DesktopChipSprite {
@@ -20,7 +20,12 @@ struct DesktopChipSprite {
 
     init(_ pose: PetStatus, frame: Int, appearance: DesktopChipAppearance = .plush,
          personal: CGImage? = nil) {
-        if appearance == .pixel {
+        let usePersonal = appearance == .personal && personal != nil
+        // Pixel and personal selections never decode the bundled plush images.
+        let bundledArtwork = appearance == .pixel || usePersonal ? nil : Self.plushArtwork(for: pose)
+        if appearance == .pixel || (!usePersonal && bundledArtwork == nil) {
+            // A damaged/missing resource never produces an invisible pet.
+            // Package verification and tests require the complete plush set.
             let pixel = DesktopChipPixel(pose, frame: frame)
             image = pixel.image; alpha = pixel.alpha; pixelSide = DesktopChipPixel.side
             prefersNearestNeighbor = true
@@ -41,7 +46,7 @@ struct DesktopChipSprite {
         canvas.scaleBy(x: CGFloat(side) / 100, y: -CGFloat(side) / 100)
         let art = Art(context: canvas)
         if appearance == .personal, let personal { art.drawPersonal(personal, pose: pose, frame: frame) }
-        else { art.draw(pose, frame: frame) }
+        else if let bundledArtwork { art.drawPlush(bundledArtwork, pose: pose, frame: frame) }
         if let data = canvas.data?.assumingMemoryBound(to: UInt8.self) {
             alpha = (0..<(side * side)).map { data[$0 * 4 + 3] }
         } else { alpha = [UInt8](repeating: 0, count: side * side) }
@@ -54,8 +59,35 @@ struct DesktopChipSprite {
               let source = CGImageSourceCreateWithURL(path as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
-    private static let head = load("Chip")
-    private static let bodyTexture = load("ChipFur")?.cropping(to: CGRect(x: 158, y: 222, width: 145, height: 142))
+    // All five poses are original cohesive full-body illustrations. Keep
+    // their measured transparent margins and crop the four sheet cells once,
+    // rather than reassembling the character from separate geometric limbs.
+    private static let neutralArtwork = load("ChipFullBody")?.cropping(
+        to: CGRect(x: 114, y: 38, width: 919, height: 1160))
+    private static let poseSheet = load("ChipFullBodyPoses")
+    private static let acornArtwork = poseSheet?.cropping(
+        to: CGRect(x: 55, y: 8, width: 480, height: 604))
+    private static let restingArtwork = poseSheet?.cropping(
+        to: CGRect(x: 653, y: 13, width: 484, height: 596))
+    private static let writingArtwork = poseSheet?.cropping(
+        to: CGRect(x: 45, y: 639, width: 488, height: 608))
+    private static let checkingArtwork = poseSheet?.cropping(
+        to: CGRect(x: 650, y: 638, width: 496, height: 608))
+
+    static var hasRedesignedPlushArtwork: Bool {
+        [neutralArtwork, acornArtwork, restingArtwork, writingArtwork, checkingArtwork]
+            .allSatisfy { $0 != nil }
+    }
+
+    private static func plushArtwork(for pose: PetStatus) -> CGImage? {
+        switch pose {
+        case .idle, .complete, .delegating: return acornArtwork
+        case .resting: return restingArtwork
+        case .writing: return writingArtwork
+        case .checking: return checkingArtwork
+        default: return neutralArtwork
+        }
+    }
 
     private struct Art {
         let context: CGContext
@@ -113,29 +145,6 @@ struct DesktopChipSprite {
                                        endCenter: CGPoint(x: bounds.midX, y: bounds.midY),
                                        endRadius: radius ?? max(bounds.width, bounds.height) * 0.72,
                                        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            context.restoreGState()
-        }
-
-        /// Sculpt a pillow-like shape using the same warm fur from the
-        /// shipped portrait, radial light and subtle edge occlusion.
-        private func plush(_ bounds: CGRect, cream: Bool = false, angle: CGFloat = 0) {
-            context.saveGState()
-            context.translateBy(x: bounds.midX, y: bounds.midY)
-            context.rotate(by: angle)
-            let shapeBounds = rect(-bounds.width/2, -bounds.height/2, bounds.width, bounds.height)
-            let shape = ellipse(shapeBounds)
-            shade(shape, bounds: shapeBounds,
-                  colors: cream ? [color(0xfff5df), color(0xffdfae), color(0xce9a60)]
-                                : [color(0xffcf84), color(0xeea247), color(0xbb632b), color(0x86451d)])
-            if let texture = DesktopChipSprite.bodyTexture {
-                context.saveGState()
-                context.addPath(shape); context.clip()
-                context.setBlendMode(cream ? .softLight : .normal)
-                bitmap(texture, in: shapeBounds, opacity: cream ? 0.28 : 0.63)
-                context.restoreGState()
-            }
-            shade(shape, bounds: shapeBounds,
-                  colors: [color(0xffecbd, 0.16), color(0x88441b, 0), color(0x5d250c, cream ? 0.20 : 0.47)])
             context.restoreGState()
         }
 
@@ -263,93 +272,46 @@ struct DesktopChipSprite {
             }
         }
 
-        func draw(_ pose: PetStatus, frame: Int) {
+        /// Render a single coherent illustrated pose at a consistent height,
+        /// with its feet anchored near the bottom of the transparent hit mask.
+        /// Awareness badges and gentle frame transforms are still native.
+        func drawPlush(_ image: CGImage, pose: PetStatus, frame: Int) {
             let t = CGFloat(((frame % 8) + 8) % 8) / 8
             let wave = sin(t * .pi * 2)
-            let bounce = max(0, sin(t * .pi))
-            let resting = pose == .resting
-            let jump: CGFloat = pose == .complete ? -3.2*bounce : -0.9*wave
+            let hop = max(0, sin(t * .pi))
+            let height: CGFloat = 87
+            let width = height * CGFloat(image.width) / CGFloat(image.height)
+            let rise = pose == .complete ? 3.1 * hop : 0.55 * wave
             let tilt: CGFloat
             switch pose {
-            case .resting: tilt = -0.17
-            case .error: tilt = -0.10
-            case .thinking: tilt = 0.10 + 0.025*wave
-            case .checking: tilt = 0.045
-            case .writing: tilt = 0.05
-            default: tilt = 0.018*wave
+            case .thinking: tilt = 0.020 + wave*0.012
+            case .error: tilt = -0.025
+            case .resting: tilt = -0.012
+            default: tilt = wave*0.008
             }
             context.saveGState()
-            context.translateBy(x: 0, y: jump)
-
-            // All major shapes are fuzzy shaded volumes. Body is behind
-            // the existing Chip head (which already includes one tail).
-            plush(rect(27, resting ? 60 : 53, 52, resting ? 31 : 41))
-            plush(rect(41, resting ? 68 : 64, 25, resting ? 22 : 26), cream: true)
-            plush(rect(29, 86, 19, 10), angle: -0.09)
-            plush(rect(62, 86, 19, 10), angle: 0.09)
-            // Short compact side arms, shaded separately, clearly attached
-            // to the torso rather than the former floating ball silhouette.
-            plush(rect(25, pose == .listening ? 60 : 64, 14, 23), angle: 0.20)
-            plush(rect(71, pose == .delegating ? 61 : 64, 14, 23), angle: -0.20)
-
-            context.saveGState()
-            context.translateBy(x: 50, y: resting ? 37 : 34)
+            context.translateBy(x: 49, y: 96-rise)
             context.rotate(by: tilt)
-            if resting { context.scaleBy(x: 1.015, y: 0.93) }
-            if let head = DesktopChipSprite.head {
-                bitmap(head, in: rect(-43, -38, 86, 86))
-            } else {
-                // Packaging validation catches missing art; keep a gentle
-                // original geometric fallback rather than a blank target.
-                plush(rect(-31, -24, 67, 65))
-                plush(rect(-32, -31, 19, 21))
-                plush(rect(19, -31, 19, 21))
-                plush(rect(-24, 1, 28, 23), cream: true)
-                plush(rect(7, 1, 28, 23), cream: true)
-                for x: CGFloat in [-11, 19] {
-                    let eye = rect(x, -8, 8, 11)
-                    shade(ellipse(eye), bounds: eye, colors: [color(0x604126), color(0x160e07)])
-                    fill(ellipse(rect(x+2, -7, 2.5, 2.5)), 0xffffff)
-                }
-                fill(ellipse(rect(6, 3, 6, 4)), 0x5b2b14)
-            }
-            if resting || (pose == .idle && frame % 8 == 7) {
-                // Warm textured eyelids preserve the actual portrait's
-                // visual identity, then a soft closed-eye seam.
-                for eye in [CGPoint(x: -1.4, y: 5.1), CGPoint(x: 20.9, y: 3.9)] {
-                    let lid = rect(eye.x - 4, eye.y - 5.8, 8.6, 12.5)
-                    plush(lid)
-                    let seam = CGMutablePath()
-                    seam.move(to: CGPoint(x: eye.x-2.5, y: eye.y+0.7))
-                    seam.addQuadCurve(to: CGPoint(x: eye.x+3.7, y: eye.y+0.7), control: CGPoint(x: eye.x+0.5, y: eye.y+3))
-                    stroke(seam, tint: 0x70441c, width: 1.05, alpha: 0.88)
-                }
-            }
+            context.scaleBy(x: 1 + 0.002*wave, y: 1 + 0.006*wave)
+            bitmap(image, in: rect(-width/2, -height, width, height))
             context.restoreGState()
 
-            // Small foreground hands, with no black outlines, reinforce
-            // the held-prop expression without covering the cream belly.
-            let pawY: CGFloat = pose == .delegating ? 70 : 73
-            plush(rect(34, pawY, 11, 11), angle: -0.28)
-            plush(rect(65, pawY, 11, 11), angle: 0.28)
+            // Props in the illustrated poses are physically held, so do not
+            // composite another copy over them. Other activity cues remain
+            // distinct and readable even at the compact desktop size.
             switch pose {
-            case .idle: acorn(54, 76, scale: 0.94)
-            case .resting:
-                sleepMark(75, 9-wave, size: 5); sleepMark(85, 5-wave, size: 7)
+            case .idle, .writing, .checking: break
+            case .resting: sleepMark(82, 13-wave, size: 5); sleepMark(90, 7-wave, size: 6)
             case .listening: listening(83, 18, phase: 1.4*wave)
-            case .thinking: acorn(86, 18-bounce*2, scale: 0.89, angle: 0.16*wave)
-            case .writing: drawPaper(55, 78, tilt: -0.10, phase: 0.7*wave)
-            case .checking: magnifier(79, 56, phase: wave)
+            case .thinking: acorn(88, 18-hop*2, scale: 0.8, angle: 0.14*wave)
             case .delegating:
-                acorn(39, 76-wave, scale: 0.88, angle: -0.16)
-                acorn(68, 74+wave, scale: 0.88, angle: 0.16)
+                acorn(83, 13-wave, scale: 0.65)
+                acorn(93, 16+wave, scale: 0.60)
             case .waiting, .error, .paused, .disconnected:
-                badge(pose, x: 86, y: 17, phase: wave)
+                badge(pose, x: 88, y: 17, phase: wave)
             case .complete:
-                acorn(54, 76-bounce, scale: 0.96)
-                sparkle(86, 13+bounce, size: 6); sparkle(10, 22-bounce, size: 4.7)
+                sparkle(88, 13+hop, size: 6); sparkle(9, 22-hop, size: 4.7)
             }
-            context.restoreGState()
         }
     }
 }

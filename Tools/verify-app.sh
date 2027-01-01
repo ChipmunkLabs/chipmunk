@@ -27,13 +27,18 @@ for privacy_key in NSCalendarsFullAccessUsageDescription NSCalendarsUsageDescrip
     [[ -n "$(read_value "$privacy_key")" ]]
 done
 for resource in \
-    "$RESOURCES/Chipmunk.icns" "$ARTWORK/Chip.png" "$ARTWORK/ChipFur.png" "$ARTWORK/Chipmunk.png" \
+    "$RESOURCES/Chipmunk.icns" "$ARTWORK/Chip.png" "$ARTWORK/ChipFur.png" "$ARTWORK/Chipmunk.png" "$ARTWORK/ChipFullBody.png" "$ARTWORK/ChipFullBodyPoses.png" \
     "$RESOURCES/Notices/Chipmunk.txt" "$RESOURCES/Notices/SwiftMath.txt" \
     "$MATH/LICENSE" "$MATH/OFL.txt" "$MATH/GUST-FONT-LICENSE.txt"
 do
     if [[ ! -s "$resource" ]]; then echo "Missing $resource" >&2; exit 1; fi
 done
 [[ -n "$(find "$MATH" -name '*.otf' -print -quit)" ]]
+for plush_resource in ChipFullBody.png ChipFullBodyPoses.png; do
+    cmp -s "$ARTWORK/$plush_resource" "$SOURCE_ROOT/Sources/ChipmunkApp/Resources/$plush_resource" || {
+        echo "Bundled plush artwork differs from source: $plush_resource" >&2; exit 1;
+    }
+done
 STARTER="$ARTWORK/chipmunk-local-mcp-starter.py"
 [[ -f "$STARTER" && ! -L "$STARTER" && ! -x "$STARTER" ]] || { echo "Missing or executable local MCP starter resource" >&2; exit 1; }
 cmp -s "$STARTER" "$SOURCE_ROOT/Sources/ChipmunkApp/Resources/chipmunk-local-mcp-starter.py" || { echo "Bundled local MCP starter bytes differ from source" >&2; exit 1; }
