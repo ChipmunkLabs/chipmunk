@@ -120,8 +120,9 @@ npm start   # 运行 loopback 主机 (node src/host.js)
 npm test    # 运行 node --test tests/
 ```
 
-其运行时会话数据存放在 Git 忽略的 `Legacy/prototype/data/` 目录；归档之前的根目录
-`data/` 存储保持原位，不作改动。
+其运行时会话数据仍使用 Git 忽略的仓库根目录 `data/sessions` 存储，
+因此归档之前的会话仍然可用；嵌套的 `Legacy/prototype/data/` 路径也作为
+防御性规则保持被忽略。
 
 原型的测试笔记在[用户指南](docs/User-guide.md#original-nodeweb-prototype)中。
 

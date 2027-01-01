@@ -15,6 +15,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  DATA_DIR,
   listSessions,
   loadSession,
   createSession,
@@ -273,5 +274,5 @@ async function handleSend(req, res, sessionId) {
 server.listen(PORT, HOST, () => {
   console.log(`Chipmunk host listening on http://${HOST}:${PORT}`);
   console.log(`Ollama endpoint: ${OLLAMA}`);
-  console.log(`Sessions stored in: ${path.join(__dirname, '..', 'data', 'sessions')}`);
+  console.log(`Sessions stored in: ${DATA_DIR}`);
 });

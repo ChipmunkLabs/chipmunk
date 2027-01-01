@@ -2,8 +2,8 @@
 # The root store predates the archive move and stays in place, untouched.
 /data/
 
-# Nested runtime data for the archived prototype under Legacy/prototype/
-# (its store.js resolves data/sessions relative to its own source tree).
+# Defensive: the archived prototype's store resolves to the repository-root
+# /data/ store above; keep any nested Legacy/prototype/data/ ignored too.
 /Legacy/prototype/data/
 
 # Dependencies, if the prototype later gains them. The unanchored

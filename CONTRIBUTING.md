@@ -142,9 +142,10 @@ npm start   # runs the loopback host (node src/host.js)
 npm test    # runs node --test tests/
 ```
 
-Its runtime session data lands in the Git-ignored
-`Legacy/prototype/data/` directory; the pre-archive root `data/` store
-stays in place, untouched.
+Its runtime session data still uses the repository-root
+`data/sessions` store (Git-ignored), so sessions from before the archive
+move remain available; a nested `Legacy/prototype/data/` path stays Git-
+ignored defensively.
 
 Testing notes for the prototype live in the
 [user guide](docs/User-guide.md#original-nodeweb-prototype).

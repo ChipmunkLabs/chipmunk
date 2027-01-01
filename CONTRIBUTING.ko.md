@@ -104,8 +104,9 @@ npm start   # loopback 호스트를 실행합니다 (node src/host.js)
 npm test    # node --test tests/를 실행합니다
 ```
 
-런타임 세션 데이터는 Git-무시되는 `Legacy/prototype/data/`에 저장되며, 아카이브 이전의
-최상위 `data/` 저장 디렉터리는 그대로 두어 건드리지 않습니다.
+런타임 세션 데이터는 여전히 Git-무시되는 저장소 최상위 `data/sessions` 저장소를
+사용하므로 아카이브 이전의 세션도 그대로 사용할 수 있습니다. 중첩된
+`Legacy/prototype/data/` 경로도 방어적으로 Git-무시됩니다.
 
 프로토타입 테스트 기록은 [사용자 가이드](docs/User-guide.md#original-nodeweb-prototype)에 있습니다.
 
