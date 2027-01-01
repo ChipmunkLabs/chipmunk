@@ -1,6 +1,6 @@
-<p align="center"><a href="README.zh-CN.md">README</a> · <a href="CONTRIBUTING.md">English</a> · <a href="docs/i18n/README.md">全部语言</a></p>
-
 # Chipmunk 贡献指南
+
+<p align="center"><a href="README.zh-CN.md">README</a> · <a href="CONTRIBUTING.md">English</a> · <a href="CONTRIBUTING.ko.md">한국어</a> · <strong>简体中文</strong> · <a href="docs/i18n/zh-TW/CONTRIBUTING.md">繁體中文</a> · <a href="docs/i18n/es/CONTRIBUTING.md">Español</a> · <a href="docs/i18n/fr/CONTRIBUTING.md">Français</a> · <a href="docs/i18n/de/CONTRIBUTING.md">Deutsch</a> · <a href="docs/i18n/hi/CONTRIBUTING.md">हिन्दी</a> · <a href="docs/i18n/ar/CONTRIBUTING.md">العربية</a> · <a href="docs/i18n/bn/CONTRIBUTING.md">বাংলা</a> · <a href="docs/i18n/pt-BR/CONTRIBUTING.md">Português (Brasil)</a> · <a href="docs/i18n/id/CONTRIBUTING.md">Bahasa Indonesia</a> · <a href="docs/i18n/ur/CONTRIBUTING.md">اردو</a> · <a href="docs/i18n/ru/CONTRIBUTING.md">Русский</a> · <a href="docs/i18n/ja/CONTRIBUTING.md">日本語</a> · <a href="docs/i18n/pcm/CONTRIBUTING.md">Nigerian Pidgin</a> · <a href="docs/i18n/ar-EG/CONTRIBUTING.md">العربية (مصر)</a> · <a href="docs/i18n/README.md">全部语言</a></p>
 
 感谢你关注 Chipmunk —— 一个为 macOS 打造的优先在本地运行（local-first）的 AI 工作区，iPhone 配套应用也在开发中。
 本指南说明如何在本地构建应用、运行项目检查，以及如何将想法落实为最终合并的拉取请求。

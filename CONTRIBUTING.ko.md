@@ -1,6 +1,6 @@
-<p align="center"><a href="README.ko.md">README</a> · <a href="CONTRIBUTING.md">English</a> · <a href="docs/i18n/README.md">전체 언어</a></p>
-
 # Chipmunk 기여 가이드
+
+<p align="center"><a href="README.ko.md">README</a> · <a href="CONTRIBUTING.md">English</a> · <strong>한국어</strong> · <a href="CONTRIBUTING.zh-CN.md">简体中文</a> · <a href="docs/i18n/zh-TW/CONTRIBUTING.md">繁體中文</a> · <a href="docs/i18n/es/CONTRIBUTING.md">Español</a> · <a href="docs/i18n/fr/CONTRIBUTING.md">Français</a> · <a href="docs/i18n/de/CONTRIBUTING.md">Deutsch</a> · <a href="docs/i18n/hi/CONTRIBUTING.md">हिन्दी</a> · <a href="docs/i18n/ar/CONTRIBUTING.md">العربية</a> · <a href="docs/i18n/bn/CONTRIBUTING.md">বাংলা</a> · <a href="docs/i18n/pt-BR/CONTRIBUTING.md">Português (Brasil)</a> · <a href="docs/i18n/id/CONTRIBUTING.md">Bahasa Indonesia</a> · <a href="docs/i18n/ur/CONTRIBUTING.md">اردو</a> · <a href="docs/i18n/ru/CONTRIBUTING.md">Русский</a> · <a href="docs/i18n/ja/CONTRIBUTING.md">日本語</a> · <a href="docs/i18n/pcm/CONTRIBUTING.md">Nigerian Pidgin</a> · <a href="docs/i18n/ar-EG/CONTRIBUTING.md">العربية (مصر)</a> · <a href="docs/i18n/README.md">전체 언어</a></p>
 
 Chipmunk에 관심을 가져 주셔서 감사합니다. Chipmunk는 Mac에서 로컬 실행을 우선하는 AI 작업 공간이며, iPhone 연동 앱도 개발 중입니다. 이 가이드는 로컬 빌드를 설정하는 방법, 프로젝트 검사를 실행하는 방법, 아이디어가 실제 변경 사항을 거쳐 Pull Request(PR) 병합으로 이어지는 과정을 설명합니다.
 

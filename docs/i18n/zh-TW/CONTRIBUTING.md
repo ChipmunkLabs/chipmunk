@@ -1,6 +1,6 @@
-<p align="center"><a href="README.md">README</a> · <a href="../../../README.md">English</a> · <a href="../README.md">索引</a></p>
-
 # 為 Chipmunk 貢獻
+
+<p align="center"><a href="README.md">README</a> · <a href="../../../CONTRIBUTING.md">English</a> · <a href="../../../CONTRIBUTING.ko.md">한국어</a> · <a href="../../../CONTRIBUTING.zh-CN.md">简体中文</a> · <strong>繁體中文</strong> · <a href="../es/CONTRIBUTING.md">Español</a> · <a href="../fr/CONTRIBUTING.md">Français</a> · <a href="../de/CONTRIBUTING.md">Deutsch</a> · <a href="../hi/CONTRIBUTING.md">हिन्दी</a> · <a href="../ar/CONTRIBUTING.md">العربية</a> · <a href="../bn/CONTRIBUTING.md">বাংলা</a> · <a href="../pt-BR/CONTRIBUTING.md">Português (Brasil)</a> · <a href="../id/CONTRIBUTING.md">Bahasa Indonesia</a> · <a href="../ur/CONTRIBUTING.md">اردو</a> · <a href="../ru/CONTRIBUTING.md">Русский</a> · <a href="../ja/CONTRIBUTING.md">日本語</a> · <a href="../pcm/CONTRIBUTING.md">Nigerian Pidgin</a> · <a href="../ar-EG/CONTRIBUTING.md">العربية (مصر)</a> · <a href="../README.md">所有語言</a></p>
 
 感謝你關注 Chipmunk！這是一款本機優先（local-first）的 macOS AI 工作區，iPhone 搭配 App 也在開發中。本指南說明如何在本機建置應用程式、執行專案檢查，以及如何將想法落實成合併的 pull request。
 

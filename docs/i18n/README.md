@@ -1,11 +1,13 @@
 # Chipmunk documentation translations
 
 The English [README](../../README.md) and [contributing guide](../../CONTRIBUTING.md)
-are the canonical source for all Chipmunk documentation. Every translated page keeps
-a language selector at the top, links back to English, and links to its own
-contributing guide.
+are the canonical source for all Chipmunk documentation. Each translated README
+and contributing guide has a language selector, a link back to the English
+equivalent, and a link to the matching document
+in the same language. These are documentation translations, not translations
+of the application interface.
 
-All translations in this directory were made from English source commit
+These translations use the English documents at source commit
 [`5d27b54`](https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54) (2027-01-01).
 When a translation and the English text disagree, the English text wins.
 
@@ -14,8 +16,8 @@ When a translation and the English text disagree, the English text wins.
 | Language | Locale | README | Contributing | Review status |
 | --- | --- | --- | --- | --- |
 | English (canonical) | `en` | [README.md](../../README.md) | [CONTRIBUTING.md](../../CONTRIBUTING.md) | Source |
-| Korean | `ko` | [README.ko.md](../../README.ko.md) | [CONTRIBUTING.ko.md](../../CONTRIBUTING.ko.md) | Existing translation, synced to `5d27b54`; contributing guide added |
-| Simplified Chinese | `zh-CN` | [README.zh-CN.md](../../README.zh-CN.md) | [CONTRIBUTING.zh-CN.md](../../CONTRIBUTING.zh-CN.md) | Existing translation, synced to `5d27b54`; contributing guide added |
+| Korean | `ko` | [README.ko.md](../../README.ko.md) | [CONTRIBUTING.ko.md](../../CONTRIBUTING.ko.md) | Existing translation updated; contributing guide added; native review pending |
+| Simplified Chinese | `zh-CN` | [README.zh-CN.md](../../README.zh-CN.md) | [CONTRIBUTING.zh-CN.md](../../CONTRIBUTING.zh-CN.md) | Existing translation updated; contributing guide added; native review pending |
 | Traditional Chinese | `zh-TW` | [README](zh-TW/README.md) | [CONTRIBUTING](zh-TW/CONTRIBUTING.md) | Awaiting native-speaker review |
 | Spanish | `es` | [README](es/README.md) | [CONTRIBUTING](es/CONTRIBUTING.md) | Awaiting native-speaker review |
 | French | `fr` | [README](fr/README.md) | [CONTRIBUTING](fr/CONTRIBUTING.md) | Awaiting native-speaker review |
@@ -28,14 +30,14 @@ When a translation and the English text disagree, the English text wins.
 | Urdu | `ur` | [README](ur/README.md) | [CONTRIBUTING](ur/CONTRIBUTING.md) | Awaiting native-speaker review; RTL |
 | Russian | `ru` | [README](ru/README.md) | [CONTRIBUTING](ru/CONTRIBUTING.md) | Awaiting native-speaker review |
 | Japanese | `ja` | [README](ja/README.md) | [CONTRIBUTING](ja/CONTRIBUTING.md) | Awaiting native-speaker review |
-| Nigerian Pidgin | `pcm` | [README](pcm/README.md) | [CONTRIBUTING](pcm/CONTRIBUTING.md) | **Priority native-speaker review**; no standard written form |
+| Nigerian Pidgin | `pcm` | [README](pcm/README.md) | [CONTRIBUTING](pcm/CONTRIBUTING.md) | **Priority native-speaker review**; technical register and orthography vary |
 | Egyptian Arabic | `ar-EG` | [README](ar-EG/README.md) | [CONTRIBUTING](ar-EG/CONTRIBUTING.md) | **Priority native-speaker review**; colloquial register |
 
-The new translations were checked against the English canonical for structure
-(headings, tables, code blocks, images, links, version numbers) and meaning, but
-no native-speaker review has happened yet. Nigerian Pidgin and Egyptian Arabic
-are marked as priority reviews: both are living spoken varieties without a
-settled written convention, so a native maintainer's judgment matters most there.
+The translations have received automated structure checks and an AI-assisted
+editorial review against the canonical English documents. This is not a
+native-speaker review. Nigerian Pidgin and Egyptian Arabic are priority
+reviews because readers may prefer different spelling conventions and
+technical registers.
 
 ## File layout
 
@@ -55,7 +57,8 @@ English is canonical. When the English README or contributing guide changes:
 2. For each locale, diff the English change against the translated page and
    update every affected section. Keep heading order and levels, code blocks,
    tables, images, links, and numeric claims (versions, sizes, counts) in
-   parity with English. Do not silently omit sections.
+   parity with English. Keep executable commands unchanged; explanatory
+   code comments may be translated. Do not silently omit sections.
 3. Recompute in-page anchors and relative links if headings or file locations
    moved, and check that the language selector and back-links still resolve.
 4. Record the new English source commit in each translated page's footer and
