@@ -4,10 +4,9 @@
 **Audited against**: `origin/main` commit `e6115ff` (merge of PR #38, 2027-01-01)
 **Status**: audit only — no source file was deleted, moved, or changed.
 
-An earlier draft of this plan exists outside the repository
-(`~/Documents/Chipmunk Worktree Archive/2027-01-01/Legacy-cleanup-plan.md`,
-based on `2ef7852`). It is treated here as an unverified draft; every
-claim below was re-checked against `e6115ff`.
+An earlier draft of this plan exists outside the repository, based on
+`2ef7852`. It is treated here as an unverified draft; every claim below
+was re-checked against `e6115ff`.
 
 ---
 
@@ -54,8 +53,10 @@ host and chat UI scaffold") and totals **8 tracked files, 1,082 lines**.
 
 **No removal candidate is proven yet.** The issue's own acceptance
 criteria require that the working original scaffold not be deleted until
-its replacement and archival plan are explicitly reviewed, so removal
-stays deferred; archiving is the open decision.
+its replacement and archival plan are explicitly reviewed. This audit
+therefore **recommends archiving** the prototype into a documented
+legacy location, implemented in a separate PR (see the staged plan
+below); retain-in-place remains the fallback if review rejects the move.
 
 ### Inventory: current components (not legacy)
 
@@ -109,43 +110,71 @@ they are not.
 
 ---
 
+## Session storage path and ignore-rule migration risks
+
+The prototype resolves its data directory from its own source tree, not
+the working directory: `src/store.js:18` computes
+`DATA_DIR = path.join(__dirname, '..', 'data', 'sessions')`, and
+`src/host.js:30` anchors `public/` the same way. Moving the scaffold to
+a legacy directory therefore moves the effective store with it, while
+`.gitignore` anchors the store rule to the repository root (`/data/`).
+Consequences for an archive move:
+
+- **Existing local data is preserved, not moved.** The root `data/`
+  directory (ignored, untracked) stays where it is. The archived
+  prototype would otherwise start against a new, empty nested store;
+  the archive PR must decide explicitly whether to copy the session
+  files or leave the old store untouched — and must not delete it.
+- **Ignore rules need updating.** `/data/` no longer matches a nested
+  store location, so the archive PR must add the nested path (or
+  de-anchor the rule) to keep archived runtime data untracked. The
+  `/node_modules/` rule is root-anchored as well (and listed twice in
+  `.gitignore`).
+- **Tracked static assets move safely.** `public/` is tracked and
+  resolved relative to `src/`, so moving `src/` and `public/` together
+  keeps the prototype runnable in place; only the untracked data
+  directory detaches.
+
+---
+
 ## Staged migration and rollback plan
 
 **Phase 0 — this audit.** No changes. Classification above is the
 decision input for review.
 
-**Phase 1 — decide retain vs. archive.** Two viable end states:
+**Phase 1 — recommendation: archive the prototype.** Move the 8
+scaffold files to a documented legacy location (e.g. `Legacy/prototype/`),
+note the move in `CONTRIBUTING.md` and `docs/User-guide.md`, and
+implement it **in a separate PR** so this audit stays reviewable on its
+own. The move must carry the migration risks above: preserve the root
+`data/` directory untouched, update the `.gitignore` data rule for the
+nested store, and fix the `package.json` script paths. Coordinated doc
+edits cover the three `CONTRIBUTING*.md` files, `docs/Mac-release.md`,
+`docs/User-guide.md`, `README.md`'s anchor link, and the 14 i18n files
+that mirror them — a real migration, not a rename. Retain-in-place
+remains the fallback if review rejects the move.
 
-- *Retain in place* (current documented position): add nothing; close
-  #31's inventory criteria and revisit after the shared core lands.
-- *Archive into a documented location*, e.g. move the 8 scaffold files
-  under `Legacy/prototype/` and note the move in `CONTRIBUTING.md` and
-  `docs/User-guide.md`. This requires coordinated edits to
-  `package.json` script paths, the three `CONTRIBUTING*.md` files,
-  `docs/Mac-release.md`, `docs/User-guide.md`, `README.md`'s anchor
-  link, and the 14 i18n files that mirror them — a real migration, not
-  a rename.
-
-**Phase 2 — execute and verify.** If archiving: move files, update the
-reference points, then run the gate below. A single revertable commit
-(or one commit per stage) keeps rollback trivial: `git revert` restores
-the prior layout with no data loss, since history already preserves the
-prototype.
+**Phase 2 — execute and verify.** On the archive branch: move the
+files, update the reference points, then run the gate below. A single
+revertable commit keeps rollback trivial: `git revert` restores the
+prior layout with no data loss, since history already preserves the
+prototype and the root `data/` directory is never touched.
 
 **Phase 3 — eventual removal.** Only after review, and only alongside
-the Swift replacement being declared complete: `git rm` the scaffold,
-drop `npm test` from `docs/Mac-release.md`, and prune the doc sections.
-A tag (for example at the pre-removal commit) preserves the history
-alongside the existing `v1.0.0` tag.
+the Swift replacement being declared complete: `git rm` the archived
+scaffold, drop `npm test` from `docs/Mac-release.md`, and prune the doc
+sections. A tag (for example at the pre-removal commit) preserves the
+history alongside the existing `v1.0.0` tag.
 
 ### Tests required before any archive or removal
 
-1. `npm test` — the legacy suite itself (currently 6/6 passing).
-2. `swift test --skip ZZDesignCompareTests` (and the release-configuration
-   run) per `docs/Mac-release.md` — proves native qualification is
-   unaffected.
-3. `Tools/verify-candidate.sh` / `Tools/qualify-local.sh` — packaging
-   and qualification still work with the moved or removed files.
+1. `bash Tools/qualify-local.sh` — the verification baseline:
+   reproducible Mac qualification without live inference, provider
+   credentials, or physical devices. Note it does **not** run the
+   legacy JS suite, so it must be paired with:
+2. `npm test` — the legacy suite itself (currently 6/6 passing).
+3. `Tools/verify-candidate.sh` — packaging still works with the moved
+   or removed files.
 4. README/user-guide link check — the `#original-nodeweb-prototype`
    anchor and CONTRIBUTING paths must not break.
 
@@ -153,13 +182,17 @@ alongside the existing `v1.0.0` tag.
 
 ## Verification run during this audit (at `e6115ff`)
 
+- `bash Tools/qualify-local.sh` (the designated baseline) — exit 0;
+  1,458 tests across its four qualification runs (182 + 1,219 + 6 + 51),
+  all passing, no failures. The serial baseline also showed no
+  `ChatViewModelOrchestrationTests` timeouts.
 - `npm test` — 6/6 passing (Node v26.15.1).
 - `swift test --skip ZZDesignCompareTests` — 1,276 tests in 322 suites;
-  the only failures were timing timeouts confined to
-  `ChatViewModelOrchestrationTests` (28 issues on the first run, 25 on
-  an immediate re-run), so they are pre-existing flakiness at `e6115ff`
-  rather than regressions: this branch adds one markdown file and no
-  code. No legacy-scaffold test failed.
+  an earlier parallel run showed timing timeouts confined to
+  `ChatViewModelOrchestrationTests` (28 issues, then 25 on an immediate
+  re-run), so they are pre-existing flakiness at `e6115ff` rather than
+  regressions: this branch changes only this markdown file.
+  No legacy-scaffold test failed.
 
 ---
 
@@ -168,10 +201,9 @@ alongside the existing `v1.0.0` tag.
 The legacy scaffold is small (8 files, ~1,082 lines), dependency-free,
 unreferenced by any Swift code or Tools script, and still green. Every
 tracked component is classified **retain**; no file is a proven removal
-candidate today. The open decision for #31 is retain-in-place versus a
-documented archive move, and both paths are staged above with a
-one-revert rollback and an explicit test gate.
-
----
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+candidate today. This audit **recommends archiving the prototype into a
+documented legacy location in a separate PR** (Phase 1), carrying the
+session-storage and ignore-rule risks documented above, preserving the
+existing local `data/` directory, using `bash Tools/qualify-local.sh`
+as the verification baseline, and rolling back with a single revert.
+Retain-in-place remains the fallback if review rejects the move.
