@@ -17,7 +17,7 @@
   <a href="CONTRIBUTING.md">기여 방법</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> | <strong>한국어</strong></p>
+<p align="center"><a href="README.md">English</a> | <strong>한국어</strong> | <a href="README.zh-CN.md">简体中文</a></p>
 
 Chipmunk는 일상적인 대화부터 개인 비서, 문서 작업, 사용자의 승인을 먼저 받는 코딩까지 하나의 네이티브 앱에서 이용할 수 있게 해 줍니다. Mac에서 원하는 모델을 사용하고 작업 내용을 로컬에 정리하세요. 호스트 Mac을 사용할 수 있다면 페어링한 기기에서 이어서 작업할 수도 있습니다. 어시스턴트가 어떤 파일과 계정에 접근하고 어떤 작업을 수행할 수 있을지도 직접 결정할 수 있습니다.
 
