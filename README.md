@@ -13,7 +13,8 @@
   <a href="#workspace">Features</a> ·
   <a href="#model-choices">Models</a> ·
   <a href="docs/User-guide.md">User guide</a> ·
-  <a href="#project-status">Project status</a>
+  <a href="#project-status">Project status</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 Chipmunk brings everyday conversations, personal assistants, documents and
