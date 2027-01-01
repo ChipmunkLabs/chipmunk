@@ -132,9 +132,10 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Node/web پروٹو ٹائپ (اختیاری)
 
-اصل پروٹو ٹائپ محفوظ ہے اور اب بھی ٹیسٹ ہوتا ہے:
+اصل پروٹو ٹائپ `Legacy/prototype/` میں محفوظ آرکائیو ہے اور اب بھی وہیں سے ٹیسٹ ہوتا ہے:
 
 ```bash
+cd Legacy/prototype
 npm start   # loopback host چلاتا ہے (node src/host.js)
 npm test    # node --test tests/ چلاتا ہے
 ```
@@ -160,9 +161,10 @@ npm test    # node --test tests/ چلاتا ہے
   `SessionStoring` اور `OMLXClient` کے ذریعے۔
 - **`Phone/`** — iPhone Companion کا Xcode پروجیکٹ، اپنے contract اور بصری
   fixture ٹیسٹس کے ساتھ `Phone/Tests/` کے تحت۔
-- **`src/`، `public/`، `tests/*.test.js`** — اصل Stage-0 Node/web پروٹو ٹائپ،
-  جان بوجھ کر محفوظ۔ اس کی فائلز اور رویہ migration کی رہنمائی کرتے ہیں؛ انہیں
-  حذف یا بدلنے سے پہلے پلان پر بات کریں۔
+- **`Legacy/prototype/`** (`src/`، `public/`، `tests/*.test.js`، `package.json`) —
+  اصل Stage-0 Node/web پروٹو ٹائپ، جان بوجھ کر محفوظ آرکائیو ہے۔ اس کی فائلز
+  اور رویہ migration کی رہنمائی کرتے ہیں؛ انہیں حذف یا بدلنے سے پہلے پلان پر
+  بات کریں۔
 - **`Tools/`** — بلڈ، سائننگ، مطلوبہ جانچ و توثیق اور تصدیقی scripts (shell اور Python)،
   جن میں `make-app.sh`، `qualify-local.sh` اور `verify-candidate.sh` شامل ہیں۔
 - **`docs/`** — گائیڈز اور ریکارڈز: [صارف گائیڈ](../../../docs/User-guide.md)،

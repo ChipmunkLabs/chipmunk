@@ -139,9 +139,10 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Прототип Node/web (необязательно)
 
-Исходный прототип сохранён и по-прежнему тестируется:
+Исходный прототип архивирован в `Legacy/prototype/` и по-прежнему тестируется оттуда:
 
 ```bash
+cd Legacy/prototype
 npm start   # запускает loopback-хост (node src/host.js)
 npm test    # запускает node --test tests/
 ```
@@ -168,9 +169,10 @@ npm test    # запускает node --test tests/
   `SessionStoring` и `OMLXClient`.
 - **`Phone/`** — проект Xcode компаньона для iPhone со своим контрактом и
   тестами с эталонными визуальными данными в `Phone/Tests/`.
-- **`src/`, `public/`, `tests/*.test.js`** — исходный прототип Stage-0
-  Node/web, сохранённый намеренно. Его файлы и поведение служат ориентиром при
-  миграции; не удаляйте и не заменяйте их без обсуждения плана.
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`, `package.json`) —
+  исходный прототип Stage-0 Node/web, намеренно архивированный. Его файлы и
+  поведение служат ориентиром при миграции; не удаляйте и не заменяйте их без
+  обсуждения плана.
 - **`Tools/`** — скрипты сборки, подписания, квалификации и проверки (shell и
   Python), включая `make-app.sh`, `qualify-local.sh` и `verify-candidate.sh`.
 - **`docs/`** — руководства и записи: [руководство пользователя](../../../docs/User-guide.md),

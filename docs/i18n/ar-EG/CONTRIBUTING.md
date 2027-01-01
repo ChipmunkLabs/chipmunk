@@ -125,9 +125,10 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### النموذج الأولي لـ Node/web (اختياري)
 
-والنموذج الأولي الأصلي محفوظ ولسه بيتختبر:
+النموذج الأولي الأصلي متحفّظ في أرشيف تحت `Legacy/prototype/` ولسه بيتختبر من هناك:
 
 ```bash
+cd Legacy/prototype
 npm start   # بيشغّل مضيف loopback (node src/host.js)
 npm test    # بيشغّل node --test tests/
 ```
@@ -153,9 +154,10 @@ npm test    # بيشغّل node --test tests/
   و`OMLXClient` الحقيقية.
 - **`Phone/`** — مشروع Xcode لتطبيق iPhone المرافق مع عقود واختبارات fixture بصرية
   خاصة بيه تحت `Phone/Tests/`.
-- **`src/` و`public/` و`tests/*.test.js`** — النموذج الأولي الأصلي لـ Node/web المرحلة
-  0، محفوظة عن قصد. وملفاتها وسلوكها بيساعدوا في خطة الانتقال؛ فمتحذفهمش أو
-  تستبدلهم من غير ما تتكلم عن الخطة.
+- **`Legacy/prototype/`** (`src/` و`public/` و`tests/*.test.js` و`package.json`) —
+  النموذج الأولي الأصلي لـ Node/web المرحلة 0، متحفّظ في الأرشيف عن قصد.
+  ملفاتها وسلوكها بيساعدوا في خطة الانتقال؛ فمتحذفهمش أو تستبدلهم من غير ما
+  تتكلم عن الخطة.
 - **`Tools/`** — نصوص البناء والتوقيع والتأهيل والتحقق (shell وPython)، منهم
   `make-app.sh` و`qualify-local.sh` و`verify-candidate.sh`.
 - **`docs/`** — أدلة وسجلات: [دليل المستخدم](../../../docs/User-guide.md)،

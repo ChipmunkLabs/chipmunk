@@ -141,9 +141,10 @@ perangkat asli tetap memerlukan persetujuan pemilik secara terpisah.
 
 ### Prototipe Node/web (opsional)
 
-Prototipe asli dipertahankan dan tetap diuji:
+Prototipe asli diarsipkan di `Legacy/prototype/` dan tetap diuji dari sana:
 
 ```bash
+cd Legacy/prototype
 npm start   # runs the loopback host (node src/host.js)
 npm test    # runs node --test tests/
 ```
@@ -171,9 +172,10 @@ Jalankan pemeriksaan yang relevan di perangkat Anda dan laporkan hasilnya.
   `SessionStoring`, dan `OMLXClient` yang sebenarnya.
 - **`Phone/`** — proyek Xcode aplikasi pendamping iPhone dengan kontraknya
   sendiri dan pengujian visual berbasis fixture di bawah `Phone/Tests/`.
-- **`src/`, `public/`, `tests/*.test.js`** — prototipe Node/web Stage-0 asli
-  yang sengaja dipertahankan. Berkas dan perilakunya menjadi acuan migrasi;
-  jangan hapus atau ganti tanpa mendiskusikan rencananya.
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`, `package.json`) —
+  prototipe Node/web Stage-0 asli yang sengaja diarsipkan. Berkas dan
+  perilakunya menjadi acuan migrasi; jangan hapus atau ganti tanpa
+  mendiskusikan rencananya.
 - **`Tools/`** — skrip build, penandatanganan, kualifikasi, dan verifikasi
   (shell dan Python), termasuk `make-app.sh`, `qualify-local.sh`, dan
   `verify-candidate.sh`.

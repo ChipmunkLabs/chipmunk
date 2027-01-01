@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mirrors the Stage-0 prototype's session shape (src/store.js) so the
+/// Mirrors the Stage-0 prototype's session shape (Legacy/prototype/src/store.js) so the
 /// Swift app and the web prototype speak about the same data model.
 public enum MessageRole: String, Codable, Sendable {
     case user

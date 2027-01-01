@@ -132,9 +132,10 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Node/web prototype (ঐচ্ছিক)
 
-মূল প্রোটোটাইপ সংরক্ষিত আছে এবং এখনও তার পরীক্ষা করা হয়:
+মূল প্রোটোটাইপ `Legacy/prototype/`-এ সংরক্ষিত আর্কাইভে আছে এবং এখনও সেখান থেকেই তার পরীক্ষা করা হয়:
 
 ```bash
+cd Legacy/prototype
 npm start   # loopback host চালায় (node src/host.js)
 npm test    # node --test tests/ চালায়
 ```
@@ -160,9 +161,10 @@ runner-এর ফি লাগতে পারে এমন workflow এড়�
   orchestration-এর unit test।
 - **`Phone/`** — iPhone companion-এর Xcode প্রকল্প, যার নিজস্ব contract ও
   visual fixture test `Phone/Tests/`-এর মধ্যে আছে।
-- **`src/`, `public/`, `tests/*.test.js`** — মূল Stage-0 Node/web প্রোটোটাইপ,
-  ইচ্ছাকৃতভাবে রেখে দেওয়া হয়েছে। এর ফাইল ও আচরণ migration-এ দিকনির্দেশনা দেয়;
-  পরিকল্পনা নিয়ে আলোচনা না করে মুছবেন বা বদলাবেন না।
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`, `package.json`) —
+  মূল Stage-0 Node/web প্রোটোটাইপ, ইচ্ছাকৃতভাবে সংরক্ষিত আর্কাইভে রাখা হয়েছে।
+  এর ফাইল ও আচরণ migration-এ দিকনির্দেশনা দেয়; পরিকল্পনা নিয়ে আলোচনা না করে
+  মুছবেন বা বদলাবেন না।
 - **`Tools/`** — build, সাইনিং, যোগ্যতা যাচাই ও চূড়ান্ত পরীক্ষার shell ও Python
   স্ক্রিপ্ট, যেমন `make-app.sh`, `qualify-local.sh` ও `verify-candidate.sh`।
 - **`docs/`** — গাইড ও রেকর্ড: [ব্যবহারকারীর গাইড](../../../docs/User-guide.md),
