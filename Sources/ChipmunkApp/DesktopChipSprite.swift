@@ -55,7 +55,8 @@ struct DesktopChipSprite {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
     private static let head = load("Chip")
-    private static let bodyTexture = load("ChipFur")?.cropping(to: CGRect(x: 158, y: 222, width: 145, height: 142))
+    private static let bodyTexture = load("ChipFur")?.cropping(to: CGRect(x: 136, y: 174, width: 200, height: 180))
+    private static let creamTexture = head?.cropping(to: CGRect(x: 83, y: 216, width: 75, height: 70))
 
     private struct Art {
         let context: CGContext
@@ -123,19 +124,93 @@ struct DesktopChipSprite {
             context.translateBy(x: bounds.midX, y: bounds.midY)
             context.rotate(by: angle)
             let shapeBounds = rect(-bounds.width/2, -bounds.height/2, bounds.width, bounds.height)
-            let shape = ellipse(shapeBounds)
+            furVolume(ellipse(shapeBounds), bounds: shapeBounds, cream: cream)
+            context.restoreGState()
+        }
+
+        private func furVolume(_ shape: CGPath, bounds shapeBounds: CGRect, cream: Bool = false) {
             shade(shape, bounds: shapeBounds,
                   colors: cream ? [color(0xfff5df), color(0xffdfae), color(0xce9a60)]
                                 : [color(0xffcf84), color(0xeea247), color(0xbb632b), color(0x86451d)])
-            if let texture = DesktopChipSprite.bodyTexture {
+            // Sample the portrait at a consistent fur scale instead of
+            // squeezing the same large crop into tiny paws and feet.
+            if let source = cream ? DesktopChipSprite.creamTexture : DesktopChipSprite.bodyTexture {
+                let width = min(source.width, max(8, Int((shapeBounds.width * 3.4).rounded(.up))))
+                let height = min(source.height, max(8, Int((shapeBounds.height * 3.4).rounded(.up))))
+                let sample = source.cropping(to: CGRect(x: (source.width-width)/2,
+                                                        y: (source.height-height)/2,
+                                                        width: width, height: height)) ?? source
                 context.saveGState()
                 context.addPath(shape); context.clip()
-                context.setBlendMode(cream ? .softLight : .normal)
-                bitmap(texture, in: shapeBounds, opacity: cream ? 0.28 : 0.63)
+                bitmap(sample, in: shapeBounds, opacity: cream ? 0.83 : 0.90)
+                // Multiply dimensional shadows over the fur, retaining hair
+                // detail instead of flattening it with an opaque color wash.
+                context.setBlendMode(.multiply)
+                shade(shape, bounds: shapeBounds,
+                      colors: [color(0xffffff, 0), color(0xca935c, 0.09),
+                               color(0x854725, cream ? 0.34 : 0.56)],
+                      radius: max(shapeBounds.width, shapeBounds.height)*0.57)
+                context.setBlendMode(.screen)
+                shade(shape, bounds: shapeBounds,
+                      colors: [color(0xffedc6, 0.20), color(0xffdb91, 0.04),
+                               color(0xfff4df, 0)],
+                      radius: max(shapeBounds.width, shapeBounds.height)*0.48)
                 context.restoreGState()
             }
-            shade(shape, bounds: shapeBounds,
-                  colors: [color(0xffecbd, 0.16), color(0x88441b, 0), color(0x5d250c, cream ? 0.20 : 0.47)])
+        }
+
+        /// A single continuous forelimb: softly curved shoulder, broad elbow,
+        /// tapered wrist and a small rounded mitten. No separate ball-shaped
+        /// hand or hard wrist seam. Mirroring keeps the same anatomy both sides.
+        private func forepaw(right: Bool, tipX: CGFloat, tipY: CGFloat, shoulderY: CGFloat, relaxed: Bool) {
+            context.saveGState()
+            if right {
+                context.translateBy(x: 108, y: 0)
+                context.scaleBy(x: -1, y: 1)
+            }
+            let paw = CGMutablePath()
+            paw.move(to: CGPoint(x: 35, y: shoulderY))
+            if relaxed {
+                // At rest, let the little paw hang in a soft taper, rather than
+                // curling a thick mitten horizontally against the stomach.
+                paw.addCurve(to: CGPoint(x: 29, y: shoulderY+9),
+                             control1: CGPoint(x: 31, y: shoulderY-0.5),
+                             control2: CGPoint(x: 28, y: shoulderY+4))
+                paw.addCurve(to: CGPoint(x: 33, y: tipY+1.5),
+                             control1: CGPoint(x: 29, y: tipY-5),
+                             control2: CGPoint(x: 30, y: tipY+0.5))
+                paw.addCurve(to: CGPoint(x: 40.5, y: tipY-1),
+                             control1: CGPoint(x: 35.5, y: tipY+4),
+                             control2: CGPoint(x: 40, y: tipY+2))
+                paw.addCurve(to: CGPoint(x: 39.5, y: shoulderY+8),
+                             control1: CGPoint(x: 41.5, y: tipY-4.5),
+                             control2: CGPoint(x: 39, y: shoulderY+12))
+                paw.addQuadCurve(to: CGPoint(x: 35, y: shoulderY),
+                                 control: CGPoint(x: 40, y: shoulderY+0.5))
+                paw.closeSubpath()
+                furVolume(paw, bounds: paw.boundingBoxOfPath)
+                context.restoreGState()
+                return
+            }
+            paw.addCurve(to: CGPoint(x: 27, y: shoulderY+10),
+                         control1: CGPoint(x: 29, y: shoulderY-1),
+                         control2: CGPoint(x: 25, y: shoulderY+5))
+            paw.addCurve(to: CGPoint(x: tipX-6, y: tipY+5),
+                         control1: CGPoint(x: 27, y: tipY+2),
+                         control2: CGPoint(x: tipX-12, y: tipY+7))
+            paw.addCurve(to: CGPoint(x: tipX, y: tipY),
+                         control1: CGPoint(x: tipX-1, y: tipY+6),
+                         control2: CGPoint(x: tipX+2, y: tipY+3))
+            paw.addCurve(to: CGPoint(x: tipX-5, y: tipY-4.5),
+                         control1: CGPoint(x: tipX-0.5, y: tipY-3),
+                         control2: CGPoint(x: tipX-2.5, y: tipY-4.5))
+            paw.addCurve(to: CGPoint(x: 35, y: shoulderY+7),
+                         control1: CGPoint(x: tipX-9, y: tipY-4.5),
+                         control2: CGPoint(x: 35.5, y: shoulderY+10))
+            paw.addQuadCurve(to: CGPoint(x: 35, y: shoulderY),
+                             control: CGPoint(x: 38, y: shoulderY+2))
+            paw.closeSubpath()
+            furVolume(paw, bounds: paw.boundingBoxOfPath)
             context.restoreGState()
         }
 
@@ -218,8 +293,8 @@ struct DesktopChipSprite {
             context.restoreGState()
         }
 
-        private func magnifier(_ x: CGFloat, _ y: CGFloat, phase: CGFloat) {
-            context.saveGState(); context.translateBy(x: x, y: y); context.rotate(by: 0.2 + phase*0.02)
+        private func magnifier(_ x: CGFloat, _ y: CGFloat, phase: CGFloat, angle: CGFloat = 0.2) {
+            context.saveGState(); context.translateBy(x: x, y: y); context.rotate(by: angle + phase*0.02)
             line([CGPoint(x: 4.5, y: 4.5), CGPoint(x: 10.5, y: 12)], tint: 0x754726, width: 4)
             line([CGPoint(x: 4.7, y: 4.6), CGPoint(x: 9.7, y: 11)], tint: 0xd9934c, width: 1.4)
             let glass = rect(-7.2, -7.2, 14.4, 14.4)
@@ -287,10 +362,30 @@ struct DesktopChipSprite {
             plush(rect(41, resting ? 68 : 64, 25, resting ? 22 : 26), cream: true)
             plush(rect(29, 86, 19, 10), angle: -0.09)
             plush(rect(62, 86, 19, 10), angle: 0.09)
-            // Short compact side arms, shaded separately, clearly attached
-            // to the torso rather than the former floating ball silhouette.
-            plush(rect(25, pose == .listening ? 60 : 64, 14, 23), angle: 0.20)
-            plush(rect(71, pose == .delegating ? 61 : 64, 14, 23), angle: -0.20)
+            // Both front limbs are continuous soft shapes; tuck the shoulder
+            // under the portrait so only the relaxed forearm and mitten show.
+            let shoulderY: CGFloat = resting ? 69 : 63
+            let left: (CGFloat, CGFloat)
+            let right: (CGFloat, CGFloat)
+            switch pose {
+            case .idle, .complete:
+                left = (49, 78); right = (49, 78)
+            case .writing:
+                left = (46, 79); right = (46, 77 + 0.7*wave)
+            case .checking:
+                left = (43, 81); right = (39, 74)
+            case .delegating:
+                left = (45, 75-wave); right = (45, 75+wave)
+            case .resting:
+                left = (45, 83); right = (45, 83)
+            case .listening:
+                left = (43, 79); right = (43, 82)
+            default:
+                left = (43, 82); right = (43, 82)
+            }
+            let relaxed = ![.idle, .complete, .writing, .checking, .delegating, .resting].contains(pose)
+            forepaw(right: false, tipX: left.0, tipY: left.1, shoulderY: shoulderY, relaxed: relaxed || pose == .checking)
+            forepaw(right: true, tipX: right.0, tipY: right.1, shoulderY: shoulderY, relaxed: relaxed)
 
             context.saveGState()
             context.translateBy(x: 50, y: resting ? 37 : 34)
@@ -327,11 +422,7 @@ struct DesktopChipSprite {
             }
             context.restoreGState()
 
-            // Small foreground hands, with no black outlines, reinforce
-            // the held-prop expression without covering the cream belly.
-            let pawY: CGFloat = pose == .delegating ? 70 : 73
-            plush(rect(34, pawY, 11, 11), angle: -0.28)
-            plush(rect(65, pawY, 11, 11), angle: 0.28)
+            // Props sit over the continuous paws, not over extra hand balls.
             switch pose {
             case .idle: acorn(54, 76, scale: 0.94)
             case .resting:
@@ -339,7 +430,7 @@ struct DesktopChipSprite {
             case .listening: listening(83, 18, phase: 1.4*wave)
             case .thinking: acorn(86, 18-bounce*2, scale: 0.89, angle: 0.16*wave)
             case .writing: drawPaper(55, 78, tilt: -0.10, phase: 0.7*wave)
-            case .checking: magnifier(79, 56, phase: wave)
+            case .checking: magnifier(76, 58, phase: wave, angle: 0.65)
             case .delegating:
                 acorn(39, 76-wave, scale: 0.88, angle: -0.16)
                 acorn(68, 74+wave, scale: 0.88, angle: 0.16)
