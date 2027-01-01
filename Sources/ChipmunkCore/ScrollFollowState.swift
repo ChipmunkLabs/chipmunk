@@ -48,6 +48,13 @@ public struct ScrollFollowState: Equatable, Sendable {
         lastOffset = clampedOffset
     }
 
+    /// Explicit navigation must stop following before its new geometry is
+    /// measured, otherwise the next streaming delta can undo the jump.
+    public mutating func pause() {
+        isFollowing = false
+        lastOffset = nil
+    }
+
     /// Starts over for a newly opened session: follow the bottom until the
     /// reader scrolls away.
     public mutating func reset() {

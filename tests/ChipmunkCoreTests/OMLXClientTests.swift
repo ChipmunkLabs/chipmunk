@@ -195,7 +195,7 @@ struct OMLXClientTests {
                 Issue.record("expected .transport, got \(error)")
                 return
             }
-            #expect(message == "unexpected /v1/models response")
+            #expect(message == "The local server returned an invalid or ambiguous model catalog.")
         }
     }
 

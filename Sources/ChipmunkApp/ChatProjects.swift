@@ -24,10 +24,17 @@ enum ProjectFolder: Codable, Equatable {
 }
 
 struct ChatProjects: Codable, Equatable {
+    enum Tint: String, Codable, CaseIterable {
+        case theme, red, yellow, green, blue, purple, pink
+    }
+
     struct Project: Identifiable, Codable, Equatable {
         let id: UUID
         var name: String
         var folder: ProjectFolder?
+        var tint: Tint?
+        var localOnly: Bool?
+        var instructionBrief: ProjectInstructionBrief? = nil
     }
 
     static let key = "chatProjects.v1"
@@ -36,21 +43,45 @@ struct ChatProjects: Codable, Equatable {
     // Optional for migration from the project-only preferences format.
     private var chatFolders: [String: ProjectFolder]?
 
-    static func load(from defaults: UserDefaults?) -> Self {
-        guard let data = defaults?.data(forKey: key),
+    static func load(from defaults: UserDefaults?, name: String = Self.key) -> Self {
+        guard let data = defaults?.data(forKey: name),
               let decoded = try? PropertyListDecoder().decode(Self.self, from: data)
         else { return Self() }
         return decoded
     }
 
-    func save(to defaults: UserDefaults?) {
+    func save(to defaults: UserDefaults?, name: String = Self.key) {
         guard let defaults, let data = try? PropertyListEncoder().encode(self) else { return }
-        defaults.set(data, forKey: Self.key)
+        defaults.set(data, forKey: name)
+    }
+
+    func unlinked() -> Self {
+        var copy = self
+        copy.chatFolders = nil
+        for index in copy.folders.indices { copy.folders[index].folder = nil }
+        return copy
     }
 
     func project(for chatID: String?) -> Project? {
         guard let chatID, let id = membership[chatID] else { return nil }
         return folders.first { $0.id == id }
+    }
+
+    /// Use the persisted membership index, not the visible session list.
+    /// Missing/corrupt session summaries must not hide an assignment during
+    /// conservative sidebar section migration.
+    func chatIDs(in projectID: UUID) -> [String] {
+        guard folders.contains(where: { $0.id == projectID }) else { return [] }
+        return membership.compactMap { $0.value == projectID ? $0.key : nil }
+    }
+
+    /// An orphaned assignment cannot be treated as an ordinary unassigned chat:
+    /// its missing project may have carried a local-only policy. Preserve the
+    /// stored bytes and let launch/restore fail closed rather than guessing.
+    var valid: Bool {
+        let ids = Set(folders.map(\.id))
+        return ids.count == folders.count && membership.values.allSatisfy(ids.contains)
+            && folders.allSatisfy { $0.instructionBrief?.valid != false }
     }
 
     func folder(for chatID: String?) -> ProjectFolder? {
@@ -87,6 +118,31 @@ struct ChatProjects: Codable, Equatable {
         guard canName(name, excluding: id),
               let index = folders.firstIndex(where: { $0.id == id }) else { return }
         folders[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    mutating func setTint(_ tint: Tint, for id: UUID) {
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[index].tint = tint == .theme ? nil : tint
+    }
+
+    mutating func toggleLocalOnly(_ id: UUID) {
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[index].localOnly = folders[index].localOnly == true ? nil : true
+    }
+
+    /// The editor may only replace the exact revision it opened. Empty text
+    /// explicitly removes the brief; subsequent replacement has a new revision.
+    @discardableResult
+    mutating func setInstructionBrief(_ text: String, for id: UUID, expectedRevision: UUID?) -> Bool {
+        guard valid, text.utf8.count <= ProjectInstructionBrief.maximumBytes,
+              let index = folders.firstIndex(where: { $0.id == id }),
+              folders[index].instructionBrief?.revision == expectedRevision else { return false }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            folders[index].instructionBrief = nil
+        } else if folders[index].instructionBrief?.text.utf8.elementsEqual(text.utf8) != true {
+            folders[index].instructionBrief = ProjectInstructionBrief(text: text)
+        }
+        return true
     }
 
     mutating func assign(_ folder: ProjectFolder?, to projectID: UUID) {

@@ -17,6 +17,49 @@ public enum MessageState: String, Codable, Sendable {
     case streaming
 }
 
+/// Display-only evidence. Restoring a receipt never activates a billing route.
+public struct InferenceReceipt: Codable, Equatable, Sendable {
+    public let provider: String
+    public let model: String
+    public let remote: Bool
+    public var inputTokens: Int?
+    public var outputTokens: Int?
+    /// Display-only indication that the owner selected this reply's context.
+    public var reviewedContext: Bool?
+    /// Display-only marker; no instruction text or project data is retained.
+    public var projectBriefReviewed: Bool?
+    public init(provider: String, model: String, remote: Bool, inputTokens: Int? = nil, outputTokens: Int? = nil,
+                reviewedContext: Bool? = nil, projectBriefReviewed: Bool? = nil) {
+        self.provider = provider
+        self.model = model
+        self.remote = remote
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.reviewedContext = reviewedContext
+        self.projectBriefReviewed = projectBriefReviewed
+    }
+}
+
+/// Historical, non-executable record of which whole prior turns the owner
+/// reviewed for a local request. The digest binds exact message identities,
+/// roles, state and UTF-8 content without duplicating the text. A copy or
+/// restored record never grants permission to run a new request.
+public struct ReviewedLocalContext: Codable, Equatable, Sendable {
+    public static let maximumTurns = 512
+    public let turnIDs: [UUID]
+    public let digest: String
+    public var valid: Bool {
+        turnIDs.count <= Self.maximumTurns && Set(turnIDs).count == turnIDs.count
+            && digest.utf8.count == 64
+            && digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    public init(turnIDs: [UUID], digest: String) {
+        self.turnIDs = turnIDs
+        self.digest = digest
+    }
+}
+
 public struct ChatMessage: Identifiable, Codable, Sendable {
     public var id: UUID
     public var position: Int
@@ -24,6 +67,14 @@ public struct ChatMessage: Identifiable, Codable, Sendable {
     public var content: String
     public var state: MessageState
     public var at: Date
+    public var receipt: InferenceReceipt?
+    /// On a reviewed user prompt, prevent a retry (including after a crash)
+    /// from silently using the formerly excluded conversation history.
+    public var reviewedContext: Bool?
+    /// Count of one-time native images reviewed for a user prompt. Source
+    /// images and their bytes are never part of stored conversation context.
+    public var reviewedImageCount: Int?
+    public var reviewedLocalContext: ReviewedLocalContext?
 
     public init(
         id: UUID = UUID(),
@@ -31,7 +82,11 @@ public struct ChatMessage: Identifiable, Codable, Sendable {
         role: MessageRole,
         content: String,
         state: MessageState,
-        at: Date = Date()
+        at: Date = Date(),
+        receipt: InferenceReceipt? = nil,
+        reviewedContext: Bool? = nil,
+        reviewedImageCount: Int? = nil,
+        reviewedLocalContext: ReviewedLocalContext? = nil
     ) {
         self.id = id
         self.position = position
@@ -39,6 +94,47 @@ public struct ChatMessage: Identifiable, Codable, Sendable {
         self.content = content
         self.state = state
         self.at = at
+        self.receipt = receipt
+        self.reviewedContext = reviewedContext
+        self.reviewedImageCount = reviewedImageCount.flatMap { (1...3).contains($0) ? $0 : nil }
+        self.reviewedLocalContext = reviewedLocalContext?.valid == true ? reviewedLocalContext : nil
+    }
+}
+
+/// A branch is a new local conversation, not a different view of a mutable
+/// transcript. Provenance identifies the original turn even if it is renamed
+/// or deleted later. No model request is performed by branching.
+public enum ChatBranchMode: String, Codable, Sendable {
+    case throughMessage
+    case editPrompt
+}
+
+public struct ChatBranchOrigin: Codable, Equatable, Sendable {
+    public let sourceSessionID: String
+    public let sourceMessageID: UUID
+    public let sourceTitle: String
+    public let sourceMessagePosition: Int
+    public let copiedMessageCount: Int
+    public let mode: ChatBranchMode
+
+    public init(sourceSessionID: String, sourceMessageID: UUID, sourceTitle: String,
+                sourceMessagePosition: Int, copiedMessageCount: Int, mode: ChatBranchMode) {
+        self.sourceSessionID = sourceSessionID
+        self.sourceMessageID = sourceMessageID
+        self.sourceTitle = sourceTitle
+        self.sourceMessagePosition = sourceMessagePosition
+        self.copiedMessageCount = copiedMessageCount
+        self.mode = mode
+    }
+
+    public func valid(for sessionID: String, messageCount: Int) -> Bool {
+        sourceSessionID != sessionID && !sourceSessionID.isEmpty
+            && sourceSessionID.utf8.count <= 512
+            && sourceSessionID.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            && !sourceTitle.isEmpty && sourceTitle.count <= 160
+            && !sourceTitle.contains(where: \.isNewline)
+            && sourceMessagePosition > 0 && copiedMessageCount >= 0 && copiedMessageCount <= messageCount
+            && (mode == .editPrompt || copiedMessageCount > 0)
     }
 }
 
@@ -51,6 +147,8 @@ public struct Session: Identifiable, Codable, Sendable {
     public var updatedAt: Date
     public var nextEvent: Int
     public var messages: [ChatMessage]
+    /// Optional for the existing schema and all previously saved chats.
+    public var branchOrigin: ChatBranchOrigin?
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -60,7 +158,8 @@ public struct Session: Identifiable, Codable, Sendable {
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         nextEvent: Int = 1,
-        messages: [ChatMessage] = []
+        messages: [ChatMessage] = [],
+        branchOrigin: ChatBranchOrigin? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -70,6 +169,7 @@ public struct Session: Identifiable, Codable, Sendable {
         self.updatedAt = updatedAt
         self.nextEvent = nextEvent
         self.messages = messages
+        self.branchOrigin = branchOrigin
     }
 }
 
@@ -99,7 +199,7 @@ public struct ModelInfo: Identifiable, Hashable, Sendable {
     ) {
         self.name = name
         self.modelType = modelType
-        self.maxModelLen = maxModelLen
+        self.maxModelLen = maxModelLen.flatMap { (1...100_000_000).contains($0) ? $0 : nil }
         var seen = Set<String>()
         let levels = effortLevels.filter { level in
             !level.isEmpty && level.utf8.count <= 32
@@ -116,7 +216,7 @@ public struct ModelInfo: Identifiable, Hashable, Sendable {
     /// with an "effort" identifier. A reasoning flag alone says nothing
     /// about which levels the server accepts.
     init?(catalogEntry entry: [String: Any]) {
-        guard let id = (entry["id"] ?? entry["slug"]) as? String else { return nil }
+        guard let id = LocalModelCatalog.identifier(entry), !LocalModelCatalog.nonChat(entry) else { return nil }
         let capabilities = entry["capabilities"] as? [String: Any] ?? [:]
         let options = entry["reasoning_options"] as? [String: Any] ?? [:]
         let keys = ["supported_reasoning_levels", "reasoning_effort_levels",
@@ -151,7 +251,7 @@ public struct ModelInfo: Identifiable, Hashable, Sendable {
         }
         let preferred = entry["default_reasoning_effort"] ?? entry["default_reasoning_level"] ?? options["default"]
         self.init(name: id, modelType: entry["model_type"] as? String,
-                  maxModelLen: (entry["max_model_len"] as? NSNumber)?.intValue,
+                  maxModelLen: LocalModelCatalog.capacity(entry),
                   effortLevels: levels, defaultEffort: preferred as? String)
     }
 }

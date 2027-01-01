@@ -53,7 +53,7 @@ enum LogoArtwork {
         return AppIconRenderer.render(url, pixels: pixels)
     }
 
-    @MainActor static func applyAppIcon(_ logo: WorkspaceLogo) {
+    @MainActor static func applyAppIcon(_ logo: WorkspaceLogo, updateFinder: Bool = true) {
         guard let bitmap = appIcon(logo, pixels: 1024) else { return }
         let icon = NSImage(cgImage: bitmap, size: NSSize(width: 512, height: 512))
         NSApp.applicationIconImage = icon
@@ -61,7 +61,7 @@ enum LogoArtwork {
 
         // Only set the Finder custom icon of this copy of Chipmunk. Command-line
         // builds and test hosts must never change an enclosing app's icon.
-        guard Bundle.main.bundleIdentifier == "com.kdh462009.chipmunk" else { return }
+        guard updateFinder, Bundle.main.bundleIdentifier == "com.kdh462009.chipmunk" else { return }
         updateFinderIcon(logo == .original ? nil : icon, at: Bundle.main.bundleURL, defaults: .standard)
     }
 

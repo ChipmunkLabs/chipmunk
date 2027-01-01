@@ -5,6 +5,16 @@ import Foundation
 public struct LocalAPIEndpoint: Equatable, Sendable {
     public let url: URL
 
+    // Only an explicit choice in the UI can create the built-in route.
+    // Keep the text initializer restricted to loopback HTTP addresses.
+    public static let onDevice = LocalAPIEndpoint(builtIn: URL(string: "chipmunk-local://apple")!)
+    private init(builtIn: URL) { url = builtIn }
+    public var isOnDevice: Bool { self == .onDevice }
+    public var label: String { isOnDevice ? "Apple · On this Mac" : url.absoluteString }
+    public static func stored(_ value: String) -> Self? {
+        value == onDevice.url.absoluteString ? .onDevice : Self(value)
+    }
+
     public init?(_ text: String) {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var parts = URLComponents(string: input),
@@ -13,10 +23,11 @@ public struct LocalAPIEndpoint: Equatable, Sendable {
               ["localhost", "127.0.0.1", "[::1]"].contains(host),
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               (1...65535).contains(parts.port ?? 80),
-              !input.contains("\\"), !input.contains("%"), !input.contains(where: \.isWhitespace)
+              input.utf8.allSatisfy({ (33...126).contains($0) && $0 != 0x5c && $0 != 0x25 }),
+              parts.percentEncodedPath == parts.path
         else { return nil }
 
-        let segments = parts.path.split(separator: "/")
+        let segments = parts.path.utf8.split(separator: 0x2f).map { String(decoding: $0, as: UTF8.self) }
         guard !segments.contains("."), !segments.contains(".."),
               segments.last != "models", segments.last != "completions" else { return nil }
         parts.scheme = scheme

@@ -3,6 +3,19 @@ import Testing
 @testable import ChipmunkApp
 @testable import ChipmunkCore
 
+/// Mirrors only the existing persisted keys in order to exercise invalid
+/// metadata without adding a mutating production escape hatch.
+enum ProjectMembershipFixture {
+    private struct Archive: Encodable {
+        var folders: [ChatProjects.Project]
+        var membership: [String: UUID]
+    }
+
+    static func orphaned(_ chatID: String, retaining projects: ChatProjects = ChatProjects()) throws -> Data {
+        try PropertyListEncoder().encode(Archive(folders: projects.folders, membership: [chatID: UUID()]))
+    }
+}
+
 struct ChatProjectsTests {
     private func chat(_ id: String, title: String = "New session") -> SessionSummary {
         SessionSummary(id: id, title: title, model: nil, messageCount: 0, updatedAt: Date())
@@ -32,6 +45,23 @@ struct ChatProjectsTests {
         let reopened = ChatProjects.load(from: defaults)
         #expect(reopened.project(for: "chat")?.id == id)
         #expect(reopened.project(for: "chat")?.folder == nil)
+    }
+
+    @Test func projectPolicyValidationRejectsDanglingAssignmentsWithoutRepair() throws {
+        var projects = ChatProjects()
+        let created = projects.create("Private")
+        let id = try #require(created)
+        projects.toggleLocalOnly(id)
+        projects.move("existing-chat", to: id)
+        projects.move("session-not-currently-indexed", to: id)
+        #expect(projects.valid)
+        #expect(projects.unlinked().valid)
+        let corrupt = try PropertyListDecoder().decode(ChatProjects.self,
+            from: ProjectMembershipFixture.orphaned("existing-chat", retaining: projects))
+        #expect(corrupt.project(for: "existing-chat") == nil)
+        #expect(!corrupt.valid)
+        #expect(!corrupt.unlinked().valid)
+        #expect(corrupt.folders == projects.folders)
     }
 
     @Test func namesAreTrimmedAndUnique() throws {

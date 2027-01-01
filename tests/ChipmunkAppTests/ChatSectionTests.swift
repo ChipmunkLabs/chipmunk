@@ -1,0 +1,273 @@
+import Foundation
+import Testing
+import ChipmunkCore
+@testable import ChipmunkApp
+
+@MainActor
+struct ChatSectionTests {
+    @Test func sectionIndexMigratesAndPersistsOneMembershipWithoutDuplicateDisplay() throws {
+        let legacy = Data(#"{"version":1,"pins":[],"archived":[],"drafts":{"chat-1":"saved draft"},"scratch":"new chat draft"}"#.utf8)
+        let migrated = try JSONDecoder().decode(ChatIndex.self, from: legacy)
+        #expect(migrated.sections.isEmpty && migrated.valid)
+        #expect(migrated.drafts["chat-1"] == "saved draft")
+        var index = migrated
+        let firstOptional = index.createSection(" Work ")
+        let first = try #require(firstOptional)
+        let duplicateName = index.createSection("work")
+        #expect(duplicateName == nil)
+        let invalidName = index.createSection("bad\nname")
+        #expect(invalidName == nil)
+        let secondOptional = index.createSection("Personal")
+        let second = try #require(secondOptional)
+        let project = UUID()
+        let movedToFirst = index.moveToSection("chat-1", sectionID: first)
+        #expect(movedToFirst)
+        #expect(index.sidebarLocation("chat-1", project: nil) == .section(first))
+        #expect(index.sidebarLocation("chat-1", project: project) == .project(project))
+        let movedToSecond = index.moveToSection("chat-1", sectionID: second)
+        #expect(movedToSecond)
+        #expect(index.sidebarLocation("chat-1", project: nil) == .section(second))
+        #expect(index.sidebarLocation("chat-1", project: project) == .project(project))
+        #expect(index.section(for: "chat-1")?.id == second)
+        let projectMove = index.moveProjectToSection(project, sectionID: first)
+        #expect(projectMove && index.section(forProject: project)?.id == first)
+        #expect(index.effectiveSection(for: "chat-1", project: project)?.id == first)
+        let movedProjectAgain = index.moveProjectToSection(project, sectionID: second)
+        #expect(movedProjectAgain && index.effectiveSection(for: "chat-1", project: project)?.id == second)
+        let invalidProjectMove = index.moveProjectToSection(project, sectionID: UUID())
+        #expect(!invalidProjectMove)
+        let rejectedMove = index.moveToSection("chat-1", sectionID: UUID())
+        #expect(!rejectedMove)
+        let collapsed = index.setSectionCollapsed(second, collapsed: true)
+        #expect(collapsed)
+        let renamed = index.renameSection(second, to: "Weekends")
+        #expect(renamed)
+        let duplicateRename = index.renameSection(second, to: "Work")
+        #expect(!duplicateRename)
+        index.pin("chat-1")
+        #expect(index.sidebarLocation("chat-1", project: project) == .pinned)
+        #expect(index.section(for: "chat-1")?.id == second)
+        index.archive("chat-1")
+        #expect(index.sidebarLocation("chat-1", project: project) == .archived)
+        index.archive("chat-1")
+        #expect(index.sidebarLocation("chat-1", project: nil) == .section(second))
+        #expect(index.sidebarLocation("chat-1", project: project) == .project(project))
+        let roundtrip = try JSONDecoder().decode(ChatIndex.self, from: JSONEncoder().encode(index))
+        #expect(roundtrip == index && roundtrip.section(for: "chat-1")?.collapsed == true)
+        let removed = index.removeSection(second)
+        #expect(removed)
+        #expect(index.sidebarLocation("chat-1", project: project) == .project(project))
+        #expect(index.section(forProject: project) == nil)
+        #expect(index.sidebarLocation("chat-1", project: nil) == .recent)
+        #expect(index.drafts["chat-1"] == "saved draft" && index.scratch == "new chat draft")
+        let movedBackToFirst = index.moveToSection("chat-1", sectionID: first)
+        #expect(movedBackToFirst)
+        index.remove("chat-1")
+        #expect(index.section(for: "chat-1") == nil && index.sections.count == 1)
+    }
+
+    @Test func malformedSectionDataIsNotRewrittenAndFailedSaveDoesNotPublish() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: folder) }
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        var valid = ChatIndex()
+        let idOptional = valid.createSection("One")
+        let id = try #require(idOptional)
+        let validMove = valid.moveToSection("chat-1", sectionID: id)
+        #expect(validMove)
+        let path = folder.appendingPathComponent("chats.json")
+        let encoded = try JSONEncoder().encode(valid)
+        var json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        json["sectionMembership"] = ["chat-1": UUID().uuidString]
+        let invalid = try JSONSerialization.data(withJSONObject: json)
+        try invalid.write(to: path)
+        let damaged = ChatHistory(directory: folder)
+        #expect(damaged.loadFailed && damaged.createSection("Two") == nil)
+        #expect(try Data(contentsOf: path) == invalid)
+        var duplicate = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let list = try #require(duplicate["sections"] as? [[String: Any]])
+        duplicate["sections"] = list + list
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(ChatIndex.self, from: JSONSerialization.data(withJSONObject: duplicate)) }
+        try encoded.write(to: path)
+        let history = ChatHistory(directory: folder)
+        history.setDraft("in-memory draft", for: "chat-1")
+        try fm.removeItem(at: path)
+        try fm.createDirectory(at: path, withIntermediateDirectories: false)
+        #expect(history.createSection("Two") == nil)
+        #expect(history.index.sections.count == 1)
+        #expect(history.index.drafts["chat-1"] == "in-memory draft")
+        #expect(history.issue != nil)
+    }
+
+    @Test func backupRestoreRetainsSectionsProjectPolicyAndUnsentDraft() async throws {
+        let fixture = await WorkspaceModelFixture(persistWorkspace: true)
+        defer { fixture.cleanup() }
+        let model = fixture.model
+        let projectOptional = model.projects.create("Project", folder: .local(path: "/synthetic-folder"))
+        let project = try #require(projectOptional)
+        model.projects.toggleLocalOnly(project)
+        await model.newSession(in: project)
+        let chat = try #require(model.current?.id)
+        model.draftPrompt = "Keep my unsent text"
+        let sectionOptional = model.history.createSection("Research", movingProject: project)
+        let section = try #require(sectionOptional)
+        #expect(model.history.index.section(forProject: project)?.id == section)
+        #expect(model.projects.project(for: chat)?.id == project)
+        #expect(model.projects.project(for: chat)?.localOnly == true)
+        #expect(model.projects.folder(for: chat) == .local(path: "/synthetic-folder"))
+        #expect(model.draftPrompt == "Keep my unsent text")
+        let reloaded = ChatHistory(directory: fixture.directory.appendingPathComponent("workspace"))
+        #expect(reloaded.index.drafts[chat] == "Keep my unsent text")
+        #expect(reloaded.index.section(forProject: project)?.id == section)
+        #expect(model.history.setSectionCollapsed(section, collapsed: true))
+        let found = await model.searchConversations("Research", limit: 4)
+        #expect(found.map(\.id).contains(chat))
+        let backup = try await model.librarySnapshot()
+        let file = fixture.directory.appendingPathComponent("sections.chipbackup")
+        try await backup.write(to: file)
+        let read = try await LibraryBackup.read(file)
+        #expect(read.chats.section(forProject: project)?.id == section)
+        #expect(read.chats.section(forProject: project)?.collapsed == true)
+        let suite = UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let base = fixture.directory.appendingPathComponent("restored")
+        let locations = LibraryLocations(base: base, preferences: prefs)
+        try await locations.restore(read)
+        let restored = LibraryLocations(base: base, preferences: prefs).makeModel(autoLoad: false)
+        await restored.loadAll()
+        #expect(restored.history.index.section(forProject: project)?.id == section)
+        #expect(restored.draftPrompt == "Keep my unsent text")
+        #expect(restored.projects.project(for: chat)?.id == project)
+        #expect(restored.projects.project(for: chat)?.localOnly == true)
+        #expect(restored.projects.folder(for: chat) == nil) // intentionally stripped by backup
+        #expect(restored.history.removeSection(section))
+        #expect(restored.history.index.sidebarLocation(chat, project: project) == .project(project))
+        #expect(restored.current?.id == chat && restored.draftPrompt == "Keep my unsent text")
+        #expect(model.history.index.section(forProject: project)?.id == section)
+    }
+
+    @Test func migrationOnlyGroupsProjectsWithUnanimousExplicitChatAssignments() throws {
+        var projects = ChatProjects()
+        let agreedOptional = projects.create("Agreed", folder: .local(path: "/fixture"))
+        let agreed = try #require(agreedOptional)
+        let mixedOptional = projects.create("Mixed")
+        let mixed = try #require(mixedOptional)
+        projects.toggleLocalOnly(agreed)
+        projects.move("one", to: agreed)
+        projects.move("two", to: agreed)
+        projects.move("three", to: mixed)
+        projects.move("four", to: mixed)
+        let partialOptional = projects.create("Partially grouped")
+        let partial = try #require(partialOptional)
+        projects.move("five", to: partial)
+        projects.move("six-unsectioned", to: partial)
+        let unchanged = projects
+        var index = ChatIndex()
+        let alphaOptional = index.createSection("Alpha")
+        let alpha = try #require(alphaOptional)
+        let betaOptional = index.createSection("Beta")
+        let beta = try #require(betaOptional)
+        let moveOne = index.moveToSection("one", sectionID: alpha)
+        let moveTwo = index.moveToSection("two", sectionID: alpha)
+        let moveThree = index.moveToSection("three", sectionID: alpha)
+        let moveFour = index.moveToSection("four", sectionID: beta)
+        let moveFive = index.moveToSection("five", sectionID: alpha)
+        #expect(moveOne && moveTwo && moveThree && moveFour && moveFive)
+        var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(index)) as? [String: Any])
+        old["projectSectionMembership"] = nil
+        old["projectSectionsMigrated"] = nil
+        var migrated = try JSONDecoder().decode(ChatIndex.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(!migrated.projectSectionsMigrated)
+        migrated.migrateProjectSections(projects: projects)
+        #expect(migrated.projectSectionsMigrated)
+        #expect(migrated.section(forProject: agreed)?.id == alpha)
+        #expect(migrated.section(forProject: mixed) == nil)
+        #expect(migrated.section(forProject: partial) == nil)
+        #expect(migrated.section(for: "five")?.id == alpha)
+        #expect(migrated.section(for: "three")?.id == alpha && migrated.section(for: "four")?.id == beta)
+        #expect(projects == unchanged)
+        let ungroup = migrated.moveProjectToSection(agreed, sectionID: nil)
+        #expect(ungroup)
+        migrated.migrateProjectSections(projects: projects)
+        #expect(migrated.section(forProject: agreed) == nil)
+        #expect(migrated.sidebarLocation("one", project: agreed) == .project(agreed))
+        #expect(migrated.sidebarLocation("one", project: nil) == .section(alpha))
+        let serialized = try JSONEncoder().encode(migrated)
+        let restored = try JSONDecoder().decode(ChatIndex.self, from: serialized)
+        #expect(restored.projectSectionsMigrated && restored.section(forProject: agreed) == nil)
+        var invalid = try #require(JSONSerialization.jsonObject(with: serialized) as? [String: Any])
+        invalid["projectSectionMembership"] = [agreed.uuidString: UUID().uuidString]
+        let bytes = try JSONSerialization.data(withJSONObject: invalid)
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(ChatIndex.self, from: bytes) }
+    }
+
+
+    @Test func modelMigrationUsesPersistedAssignmentsEvenWhenSessionListingFails() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let workspace = root.appendingPathComponent("Workspace")
+        let unavailableSessions = root.appendingPathComponent("NotADirectory")
+        let suite = UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try Data("fixture blocked session directory".utf8).write(to: unavailableSessions)
+
+        var projects = ChatProjects()
+        let agreedID = projects.create("Agreed project")
+        let agreed = try #require(agreedID)
+        let mixedID = projects.create("Mixed project")
+        let mixed = try #require(mixedID)
+        projects.move("one", to: agreed)
+        projects.move("two", to: agreed)
+        projects.move("three", to: mixed)
+        projects.move("skipped-corrupt-chat", to: mixed)
+        let partialID = projects.create("Partially grouped project")
+        let partial = try #require(partialID)
+        projects.move("five", to: partial)
+        projects.move("six-unsectioned", to: partial)
+        projects.save(to: prefs)
+
+        var index = ChatIndex()
+        let workID = index.createSection("Work")
+        let work = try #require(workID)
+        let otherID = index.createSection("Other")
+        let other = try #require(otherID)
+        let one = index.moveToSection("one", sectionID: work)
+        let two = index.moveToSection("two", sectionID: work)
+        let three = index.moveToSection("three", sectionID: work)
+        let skipped = index.moveToSection("skipped-corrupt-chat", sectionID: other)
+        let five = index.moveToSection("five", sectionID: work)
+        #expect(one && two && three && skipped && five)
+        var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(index)) as? [String: Any])
+        legacy["projectSectionMembership"] = nil
+        legacy["projectSectionsMigrated"] = nil
+        let legacyBytes = try JSONSerialization.data(withJSONObject: legacy)
+        let indexURL = workspace.appendingPathComponent("chats.json")
+        try legacyBytes.write(to: indexURL)
+
+        let model = ChatViewModel(store: SessionStore(directory: unavailableSessions), preferences: prefs,
+                                  workspaceDirectory: workspace, autoLoad: false)
+        await model.loadAll()
+        #expect(model.sessions.isEmpty)
+        #expect(model.errorNotice?.action == .reloadSessions)
+        #expect(model.history.index.projectSectionsMigrated)
+        #expect(model.history.index.section(forProject: agreed)?.id == work)
+        #expect(model.history.index.section(forProject: mixed) == nil)
+        #expect(model.history.index.section(forProject: partial) == nil)
+        #expect(model.history.index.section(for: "skipped-corrupt-chat")?.id == other)
+        #expect(model.projects == projects)
+
+        // Corrupt project preferences are not an authoritative empty map.
+        // Leave the old section index byte-for-byte unchanged for recovery.
+        try legacyBytes.write(to: indexURL)
+        prefs.set(Data([0xff]), forKey: ChatProjects.key)
+        let damaged = ChatViewModel(store: SessionStore(directory: unavailableSessions), preferences: prefs,
+                                    workspaceDirectory: workspace, autoLoad: false)
+        await damaged.loadAll()
+        #expect(!damaged.history.index.projectSectionsMigrated)
+        #expect(try Data(contentsOf: indexURL) == legacyBytes)
+    }
+
+}

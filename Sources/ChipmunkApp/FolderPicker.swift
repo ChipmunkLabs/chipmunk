@@ -18,7 +18,8 @@ struct ConnectedShare: Identifiable, Equatable {
               !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-_".contains($0) }),
               parts.user == nil, parts.password == nil, parts.port == nil,
               parts.fragment == nil, parts.query == nil, !parts.path.contains(where: \.isNewline),
-              !parts.path.split(separator: "/").contains("..") else { return nil }
+              !parts.path.utf8.contains(0),
+              !ProjectFolderScope.rawPathParts(parts.path).contains(where: { $0 == ".." || $0 == "." }) else { return nil }
         return parts.url
     }
 
@@ -35,14 +36,14 @@ struct ConnectedShare: Identifiable, Equatable {
     }
 
     func contains(_ url: URL) -> Bool {
-        url.isFileURL && url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-            .starts(with: root.standardizedFileURL.pathComponents)
+        url.isFileURL && RawExternalPath.exactContains(url.resolvingSymlinksInPath().standardizedFileURL.path,
+                                                       root: root.standardizedFileURL.path)
     }
 
     func folder(at url: URL) -> ProjectFolder? {
         let path = url.resolvingSymlinksInPath()
         guard contains(path), let values = try? path.resourceValues(forKeys: [.isDirectoryKey, .volumeURLKey]),
-              values.isDirectory == true, values.volume?.resolvingSymlinksInPath().path == root.path
+              values.isDirectory == true, CodingExactPath.same(values.volume?.resolvingSymlinksInPath().path, root.path)
         else { return nil }
         return .remote(host: host, path: path.path)
     }
@@ -59,7 +60,7 @@ struct FolderSelection {
         if case .remote = folder { remote = true }
     }
 
-    var device: ConnectedShare? { shares.first { $0.id == deviceID } }
+    var device: ConnectedShare? { shares.first { CodingExactPath.same($0.id, deviceID) } }
 
     var valid: Bool {
         if !remote { return true }
@@ -77,8 +78,27 @@ struct FolderSelection {
     }
 }
 
+/// Storage is independent of the optional project link. Never point a
+/// temporary or restored library at the personal default directory.
+struct ChatStorageNotice: Equatable {
+    let message: String
+    let help: String
+
+    @MainActor init(_ library: LibraryLocations?) {
+        if library?.isTemporary == true {
+            message = "This chat history is removed on normal quit. Changes in project folders stay on disk."
+            help = "Temporary library on this Mac"
+        } else {
+            message = "Chat history is stored in the active library on this Mac."
+            let sessions = library?.directory.appendingPathComponent("sessions") ?? SessionStore.defaultDirectory
+            help = (sessions.path as NSString).abbreviatingWithTildeInPath
+        }
+    }
+}
+
 struct FolderPicker: View {
     @Binding var selection: FolderSelection
+    let storage: ChatStorageNotice
     @State private var server = ""
     @State private var issue: String?
     @State private var connecting = false
@@ -86,46 +106,57 @@ struct FolderPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Location", selection: Binding(
-                get: { selection.remote },
-                set: { remote in
-                    guard remote != selection.remote else { return }
-                    selection = FolderSelection()
-                    selection.remote = remote
-                    issue = nil
-                    if remote { refresh() }
-                }
-            )) {
-                Label("Local", systemImage: "desktopcomputer").tag(false)
-                Label("Remote", systemImage: "server.rack").tag(true)
-            }.pickerStyle(.segmented).labelsHidden()
-
+            HStack(spacing: 10) {
+                Text("Location").font(.callout.weight(.medium))
+                Spacer()
+                CompactWorkspaceTabs(label: "Folder location", options: [false, true], selection: Binding(
+                    get: { selection.remote },
+                    set: { remote in
+                        guard remote != selection.remote else { return }
+                        selection = FolderSelection()
+                        selection.remote = remote
+                        issue = nil
+                        connecting = false
+                        if remote { refresh() }
+                    }
+                ), title: { $0 ? "Remote" : "This Mac" }, symbol: { $0 ? "server.rack" : "laptopcomputer" })
+                .frame(width: 243)
+            }
             if selection.remote { remoteControls }
             if !selection.remote || selection.device != nil {
-                HStack {
-                    Button(selection.folder == nil ? "Choose folder…" : "Change folder…") { chooseFolder() }
-                    if let folder = selection.folder {
-                        Text(folder.label).lineLimit(1).truncationMode(.middle).help(folder.label)
-                        if !selection.remote {
-                            Spacer()
-                            Button { selection.folder = nil; issue = nil } label: {
-                                Image(systemName: "xmark.circle.fill")
-                            }.buttonStyle(.plain).accessibilityLabel("Unlink folder")
-                        }
-                    } else {
-                        Text(selection.remote ? "Required" : "Optional").foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Button(action: chooseFolder) {
+                        HStack(spacing: 11) {
+                            Image(systemName: selection.folder == nil ? "folder.badge.plus" : "folder.fill")
+                                .font(.system(size: 17)).foregroundStyle(Color.warmAccent).frame(width: 24)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(selection.folder == nil ? "Choose a folder" : "Linked folder").fontWeight(.medium)
+                                Text(selection.folder?.label ?? (selection.remote ? "Required for remote projects" : "Optional"))
+                                    .foregroundStyle(Color.readableSecondary).font(.callout)
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        }.padding(.horizontal, 13).frame(height: 59)
+                    }
+                    .buttonStyle(WorkspaceButtonStyle(radius: 12))
+                    .help(selection.folder?.label ?? "Choose a folder")
+                    if selection.folder != nil && !selection.remote {
+                        Button { selection.folder = nil; issue = nil } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 29, height: 30)
+                        }.buttonStyle(WorkspaceButtonStyle()).accessibilityLabel("Unlink folder").padding(.trailing, 8)
                     }
                 }
+                .background(Color.primary.opacity(0.026), in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.13)).allowsHitTesting(false))
             }
-            if let issue { Text(issue).foregroundStyle(.red).font(.callout) }
-            if !selection.remote && selection.folder == nil {
-                Text("Without a linked folder, chats stay in Chipmunk’s session folder.")
-                Text((SessionStore.defaultDirectory.path as NSString).abbreviatingWithTildeInPath)
-                    .font(.caption.monospaced()).textSelection(.enabled).foregroundStyle(.secondary)
-            } else if selection.folder != nil {
-                Text("Chat history stays on this Mac. Project files aren’t sent to the model.")
-                    .font(.callout).foregroundStyle(.secondary)
+            if let issue { Text(issue).foregroundStyle(.orange).font(.callout) }
+            HStack(spacing: 7) {
+                Image(systemName: "lock").font(.caption)
+                Text(storage.message).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
+            .foregroundStyle(Color.readableSecondary)
+            .help(storage.help)
         }
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { refresh() }
@@ -160,12 +191,12 @@ struct FolderPicker: View {
             if selection.shares.isEmpty || connecting {
                 HStack {
                     TextField("smb://device.local/share", text: $server)
-                        .textFieldStyle(.roundedBorder).accessibilityLabel("SMB server")
+                        .workspaceField().accessibilityLabel("SMB server")
                     Button("Connect") {
                         guard let url = ConnectedShare.connectionURL(server) else { return }
                         issue = NSWorkspace.shared.open(url) ? nil : "Finder couldn’t open this server."
                     }
-                    .disabled(ConnectedShare.connectionURL(server) == nil)
+                    .buttonStyle(ActionStyle()).disabled(ConnectedShare.connectionURL(server) == nil)
                 }
                 Text("Sign in through Finder. Leave credentials out of the address.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -215,14 +246,14 @@ struct LocationEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Label("Folder location", systemImage: "folder").font(.title3.weight(.semibold))
+            SheetHeading(icon: "folder", title: "Folder location")
             if let project = model.projects.project(for: model.current?.id) {
                 Text("Applies to all chats in \(project.name).").foregroundStyle(.secondary)
             }
-            FolderPicker(selection: $selection)
+            FolderPicker(selection: $selection, storage: ChatStorageNotice(model.libraries))
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(ActionStyle(.quiet))
                 Button("Apply") {
                     if let chat = model.current {
                         model.projects.assign(selection.folder, toChat: chat.id)
@@ -230,10 +261,10 @@ struct LocationEditor: View {
                         Task { await model.newSession(folder: folder) }
                     }
                     dismiss()
-                }.keyboardShortcut(.defaultAction).disabled(!selection.valid || model.isStreaming)
+                }.keyboardShortcut(.defaultAction).buttonStyle(ActionStyle(.primary)).disabled(!selection.valid || model.isStreaming)
             }
         }
-        .padding(22).frame(width: 445)
+        .padding(26).frame(width: 478)
         .onAppear { selection = FolderSelection(model.projects.folder(for: model.current?.id)) }
     }
 }

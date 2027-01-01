@@ -192,7 +192,11 @@ struct LocalAPISettingsTests {
         #expect(model.connection == .connected(model: "local-chat"))
         #expect(model.models.map(\.name) == ["local-chat"])
         await model.openSession(id: previous.id)
-        #expect(model.selectedModel == "local-chat")
+        // A conversation with an unlisted model cannot silently use the
+        // server's first model; the owner explicitly chooses a new one.
+        #expect(model.selectedModel == "another-server" && !model.canUseEndpoint)
+        #expect(!model.send("Do not substitute a model"))
+        model.selectedModel = "local-chat"
         #expect(model.send("Hello"))
         #expect(!model.canPickModel)
         let locked = try #require(LocalAPIEndpoint("http://localhost:1234/locked"))
@@ -300,6 +304,20 @@ struct LocalAPISettingsTests {
         #expect(reopened.canPickModel && reopened.canUseEndpoint)
         #expect(reopened.selectedModel == "local-chat")
         #expect(reopened.credentialIssue == nil)
+        if AppleOnDevice.available {
+            await reopened.chooseAppleModel()
+            #expect(reopened.endpoint == .onDevice && reopened.keyFile == nil && !reopened.hasAPIKey)
+            #expect(reopened.savedLocalEndpoint == endpoint)
+            #expect(try await credentials.load(file, for: endpoint) == "sample-token")
+            let appleRestart = ChatViewModel(store: store, preferences: prefs, credentials: credentials, autoLoad: false)
+            #expect(appleRestart.endpoint == .onDevice && appleRestart.keyFile == nil)
+            #expect(appleRestart.savedLocalEndpoint == endpoint)
+            await appleRestart.chooseSavedLocalProvider(session: session)
+            #expect(appleRestart.endpoint == endpoint && appleRestart.keyFile == file && appleRestart.hasAPIKey)
+            #expect(appleRestart.selectedModel == "local-chat")
+            await reopened.chooseSavedLocalProvider(session: session)
+            #expect(reopened.keyFile == file && reopened.endpoint == endpoint)
+        }
         prefs.set("Dark", forKey: "appearance")
         prefs.set("Cursor", forKey: "accentTheme")
         prefs.set(WorkspaceLogo.halloween.rawValue, forKey: WorkspaceLogo.manualKey)

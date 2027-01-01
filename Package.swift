@@ -43,14 +43,16 @@ let package = Package(
             dependencies: [
                 "ChipmunkCore",
                 .product(name: "SwiftMath", package: "SwiftMath"),
-            ]
+            ],
+            path: "tests/ChipmunkCoreTests"
         ),
         .testTarget(
             name: "ChipmunkAppTests",
             dependencies: [
                 "ChipmunkApp",
                 "ChipmunkCore",
-            ]
+            ],
+            path: "tests/ChipmunkAppTests"
         ),
     ]
 )

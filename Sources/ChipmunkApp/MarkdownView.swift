@@ -10,21 +10,24 @@ import ChipmunkCore
 /// modified — this view only formats what is already present.
 struct MarkdownView: View, Equatable {
     let content: String
+    @AppStorage(WorkspaceReadingSize.key) private var reading = WorkspaceReadingSize.standard
+
+    static nonisolated func == (lhs: Self, rhs: Self) -> Bool { lhs.content.utf8.elementsEqual(rhs.content.utf8) }
 
     var body: some View {
         let blocks = MarkdownParseCache.blocks(for: content)
         if blocks.isEmpty {
             Text(content)
-                .font(.system(size: 15))
-            .lineSpacing(3)
+                .font(.system(size: reading.pointSize))
+            .lineSpacing(reading.lineSpacing)
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     blockView(block)
                 }
             }
-            .font(.system(size: 15))
-            .lineSpacing(3)
+            .font(.system(size: reading.pointSize))
+            .lineSpacing(reading.lineSpacing)
         }
     }
 
@@ -75,7 +78,7 @@ struct MarkdownView: View, Equatable {
                         .foregroundStyle(.secondary)
                 }
                 Text(code)
-                    .font(.body.monospaced())
+                    .font(reading == .standard ? .body.monospaced() : .system(size: reading.pointSize, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,6 +96,11 @@ struct MarkdownView: View, Equatable {
     }
 
     private func headingFont(for level: Int) -> Font {
+        if reading != .standard {
+            let base: CGFloat
+            switch level { case 1: base = 24; case 2: base = 21; case 3: base = 18; case 4: base = 16; default: base = 15 }
+            return .system(size: base * reading.scale, weight: .semibold)
+        }
         switch level {
         case 1: return .title
         case 2: return .title2
@@ -213,7 +221,7 @@ struct MarkdownView: View, Equatable {
         var piece = Text(string)
         if run.bold { piece = piece.bold() }
         if run.italic { piece = piece.italic() }
-        if run.code { piece = piece.font(.body.monospaced()) }
+        if run.code { piece = piece.font(reading == .standard ? .body.monospaced() : .system(size: reading.pointSize, design: .monospaced)) }
         return piece
     }
 
@@ -270,7 +278,7 @@ struct MarkdownView: View, Equatable {
 
     /// Width of a space in the font SwiftUI uses for this run.
     private func spaceWidth(for run: MarkdownRun) -> CGFloat {
-        let pointSize: CGFloat = 15
+        let pointSize: CGFloat = reading.pointSize
         let base = NSFont.systemFont(ofSize: pointSize)
         let font: NSFont
         if run.code {
