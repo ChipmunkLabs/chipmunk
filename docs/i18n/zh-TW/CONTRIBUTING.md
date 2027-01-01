@@ -10,7 +10,7 @@ Chipmunk 由個人獨立開發，其 macOS App 以公開預覽版提供，供信
 
 - 用[bug 報告範本](../../../.github/ISSUE_TEMPLATE/bug_report.md)**報告可重現的問題**。
 - 在 issue 中**提案功能或改進**，描述動機、預期行為，以及你會如何驗證。
-- 改善 `docs/`、[使用者指南](../../../docs/User-guide.md)或 [README](../../../README.md)的**文件**。
+- 改善 `docs/`、[使用者指南](../../../docs/User-guide.md)或 [README](README.md)的**文件**。
 - 在原生 App、共用核心、iPhone 伴侶 App 或保留的 Node/web 原型中**修正或實作程式碼**。
 
 開始大量工作前，先查看既有 issue 以避免重複，並看[當前範圍與剩餘驗收](../../../docs/Mac-roadmap-status.md)與[進度與驗證記錄](../../../V1_PROGRESS.md)，讓你的變更針對當前 roadmap，而非已移動的區域。
@@ -74,7 +74,7 @@ open .build/out/Chipmunk.app
 
 `ChatViewModelOrchestrationTests` 的部分串流案例對時間敏感：在本指南的一次驗證執行中，它們在預設並行測試執行下回報 "time out waiting" 失敗，而同一套 test 以 `swift test --no-parallel --filter ChatViewModelOrchestrationTests` 通過了全部 58 個案例。若你在該套 test 看到一集群 timeout 失敗，請先序列重跑，再視為回歸。
 
-最佳化發布候選涉及額外選用步驟：擷取釘選版本的 Python 執行階段（`python3 Tools/IsolatedRunner/prepare-runtime.py --fetch`）、以 `make-app.sh release --candidate` 建置，以及 `Tools/verify-candidate.sh` 檢查。這些依賴平台與工具鏈；[README 快速開始](../../../README.md#quick-start)與[Mac 發布指南](../../../docs/Mac-release.md)記錄了完整順序。
+最佳化發布候選涉及額外選用步驟：擷取釘選版本的 Python 執行階段（`python3 Tools/IsolatedRunner/prepare-runtime.py --fetch`）、以 `make-app.sh release --candidate` 建置，以及 `Tools/verify-candidate.sh` 檢查。這些依賴平台與工具鏈；[README 快速開始](README.md#快速開始)與[Mac 發布指南](../../../docs/Mac-release.md)記錄了完整順序。
 
 ### iPhone 伴侶 App（選用）
 
@@ -151,7 +151,7 @@ AI 工具能協助開發。當你使用 AI 助理貢獻時：
 
 - **驗證助理聲稱的一切。** 執行建置、test 與使用者工作流程，並在 PR 描述中回報實際結果。
 - **讓變更可評閱。** 要求小而、輸入與接受標準明確的區塊，而非一次大型產生。
-- **歸屬。** AI 貢獻只在維護者明確要求時以共同作者歸屬致謝；貢獻者預設不應加共同作者歸屬。完整陳述請見 README 的[開發歸屬](../../../README.md#development-attribution)章節。
+- **歸屬。** AI 貢獻只在維護者明確要求時以共同作者歸屬致謝；貢獻者預設不應加共同作者歸屬。完整陳述請見 README 的[開發歸屬](README.md#開發歸屬)章節。
 
 ## 授權
 
@@ -159,7 +159,7 @@ AI 工具能協助開發。當你使用 AI 助理貢獻時：
 
 ## 下一步
 
-- [README](../../../README.md) — 功能、快速開始、模型選擇與隱私。
+- [README](README.md) — 功能、快速開始、模型選擇與隱私。
 - [使用者指南](../../../docs/User-guide.md) — 日常使用，含原始原型。
 - [Mac roadmap 狀態](../../../docs/Mac-roadmap-status.md) — 當前範圍與剩餘驗收。
 - [V1_PROGRESS.md](../../../V1_PROGRESS.md) — 開發與驗證記錄。

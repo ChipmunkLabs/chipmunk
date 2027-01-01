@@ -21,7 +21,7 @@ dengan baik daripada rewrite besar.
 - **Usulkan satu fitur atau perbaikan** dalam issue yang menjelaskan
   motivasinya, perilaku yang diharapkan, dan cara Anda akan memverifikasinya.
 - **Perbaiki dokumentasi** di `docs/`, [panduan pengguna](../../../docs/User-guide.md),
-  atau [README](../../../README.md).
+  atau [README](README.md).
 - **Perbaiki atau implementasikan kode** di app native, shared core, pendamping
   iPhone, atau prototipe Node/web yang dipertahankan.
 
@@ -114,7 +114,7 @@ Kandidat rilis yang sudah dioptimasi melibatkan langkah opsional tambahan:
 mengambil pinned Python runtime (`python3 Tools/IsolatedRunner/prepare-runtime.py
 --fetch`), build dengan `make-app.sh release --candidate`, dan check
 `Tools/verify-candidate.sh`. Langkah-langkah ini bergantung pada platform dan
-toolchain; [quick start README](../../../README.md#quick-start) dan
+toolchain; [quick start README](README.md#mulai-cepat) dan
 [panduan rilis Mac](../../../docs/Mac-release.md) mendokumentasikan urutan
 lengkapnya.
 
@@ -258,7 +258,7 @@ assistant AI:
 - **Atribusi.** Kontribusi AI diakui melalui co-author credit hanya ketika
   maintainer secara eksplisit memintanya; kontributor tidak perlu menambahkan
   co-author credit secara default. Lihat bagian
-  [Development attribution](../../../README.md#development-attribution) di
+  [Development attribution](README.md#atribusi-pengembangan) di
   README untuk pernyataan lengkapnya.
 
 ## Lisensi
@@ -268,7 +268,7 @@ Dengan berkontribusi, Anda setuju bahwa kontribusi Anda dilisensikan di bawah
 
 ## Langkah berikutnya
 
-- [README](../../../README.md) — fitur, quick start, pilihan model, dan
+- [README](README.md) — fitur, quick start, pilihan model, dan
   privasi.
 - [Panduan pengguna](../../../docs/User-guide.md) — pemakaian sehari-hari,
   termasuk prototipe asli.

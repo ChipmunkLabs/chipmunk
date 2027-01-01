@@ -10,7 +10,7 @@ Chipmunkは個人開発で、macOSアプリは信頼できるプロジェクト�
 
 - [バグレポートテンプレート](../../../.github/ISSUE_TEMPLATE/bug_report.md)を使って**再現可能な問題を報告**。
 - 動機、期待される挙動、検証方法を記したissueで**機能や改善を提案**。
-- `docs/`、[ユーザーガイド](../../../docs/User-guide.md)、[README](../../../README.md)の**ドキュメント改善**。
+- `docs/`、[ユーザーガイド](../../../docs/User-guide.md)、[README](README.md)の**ドキュメント改善**。
 - ネイティブアプリ、共有コア、iPhoneコンパニオン、保存済みNode/webプロトタイプでの**コードの修正や実装**。
 
 大きな作業を始める前に、既存issueを確認して重複を避け、[現在のスコープと残る検証](../../../docs/Mac-roadmap-status.md)と[進捗と検証記録](../../../V1_PROGRESS.md)を見て、変更が移動済みの領域ではなく現在のロードマップに向けられるようにしてください。
@@ -76,7 +76,7 @@ open .build/out/Chipmunk.app
 
 `ChatViewModelOrchestrationTests` のいくつかのストリーミングケースはタイミングに敏感で、このガイドの検証実行では既定の並行テスト実行下で "time out waiting" 失敗を報告しましたが、同じスイートは `swift test --no-parallel --filter ChatViewModelOrchestrationTests` で全58ケースに合格しました。そのスイートでタイムアウト失敗の塊を見たら、リグレッションと判断する前に逐次で再実行してください。
 
-最適化されたリリース候補には追加のオプションステップが伴います。固定バージョンのPythonランタイムの取得(`python3 Tools/IsolatedRunner/prepare-runtime.py --fetch`)、`make-app.sh release --candidate` によるビルド、`Tools/verify-candidate.sh` チェックです。これらはプラットフォームとツールチェーンに依存します。完全な手順は[READMEクイックスタート](../../../README.md#quick-start)と[Macリリースガイド](../../../docs/Mac-release.md)に文書化されています。
+最適化されたリリース候補には追加のオプションステップが伴います。固定バージョンのPythonランタイムの取得(`python3 Tools/IsolatedRunner/prepare-runtime.py --fetch`)、`make-app.sh release --candidate` によるビルド、`Tools/verify-candidate.sh` チェックです。これらはプラットフォームとツールチェーンに依存します。完全な手順は[READMEクイックスタート](README.md#クイックスタート)と[Macリリースガイド](../../../docs/Mac-release.md)に文書化されています。
 
 ### iPhoneコンパニオン(オプション)
 
@@ -154,7 +154,7 @@ AIツールは開発を助けきます。AIアシスタントと貢献すると�
 
 - **アシスタントの主張はすべて検証。** ビルド、テスト、ユーザーワークフローを実行し、実際の結果をPR記述に報告。
 - **変更をレビュー可能に保つ。** 大きな1回の生成ではなく、明確な入力と受け入れ基準を備えた小さい断片を求めましょう。
-- **クレジット。** AI貢献はメンテイナーが明示的に求めた場合にのみ共著者クレジットで認められます。コントリビューターは既定で共著者クレジットを追加しないこと。完全な記述はREADMEの[開発クレジット](../../../README.md#development-attribution)セクションを参照してください。
+- **クレジット。** AI貢献はメンテイナーが明示的に求めた場合にのみ共著者クレジットで認められます。コントリビューターは既定で共著者クレジットを追加しないこと。完全な記述はREADMEの[開発クレジット](README.md#開発クレジット)セクションを参照してください。
 
 ## ライセンス
 
@@ -162,7 +162,7 @@ AIツールは開発を助けきます。AIアシスタントと貢献すると�
 
 ## 次に進む場所
 
-- [README](../../../README.md) — 機能、クイックスタート、モデルの選択肢、プライバシー。
+- [README](README.md) — 機能、クイックスタート、モデルの選択肢、プライバシー。
 - [ユーザーガイド](../../../docs/User-guide.md) — 元のプロトタイプを含む毎日の使い方。
 - [Macロードマップ状況](../../../docs/Mac-roadmap-status.md) — 現在のスコープと残る検証。
 - [V1_PROGRESS.md](../../../V1_PROGRESS.md) — 開発と検証のログ。

@@ -19,7 +19,7 @@ for active state, and value small change wey well verify pass big rewrite.
 - **Propose one feature or improvement** for one issue wey dey describe the
   motivation, the expected behavior, and how you go verify am.
 - **Improve documentation** inside `docs/`, the [user guide](../../../docs/User-guide.md),
-  or the [README](../../../README.md).
+  or the [README](README.md).
 - **Fix or implement code** for the native app, the shared core, the iPhone
   companion, or the preserved Node/web prototype.
 
@@ -108,7 +108,7 @@ The optimized release candidate involve additional optional step: fetching the
 pinned Python runtime (`python3 Tools/IsolatedRunner/prepare-runtime.py
 --fetch`), building with `make-app.sh release --candidate`, and the
 `Tools/verify-candidate.sh` check. Dis dey depend on platform and toolchain;
-the [README quick start](../../../README.md#quick-start) and the
+the [README quick start](README.md#kwik-start) and the
 [Mac release guide](../../../docs/Mac-release.md) document the full sequence.
 
 ### iPhone companion (optional)
@@ -243,7 +243,7 @@ AI tool fit help with development. Wen you contribut with one AI assistant:
   acceptance criteria instead of one big generation.
 - **Attribution.** Dem acknowledge AI contribution through co-author credit
   only wen the maintainer explicitly request am; contributor should no add
-  co-author credit by default. See the [Development attribution](../../../README.md#development-attribution)
+  co-author credit by default. See the [Development attribution](README.md#who-did-dis-development)
   section of the README for the full statement.
 
 ## License
@@ -253,7 +253,7 @@ Wen you contribut, you agree say dem license your contribution under the
 
 ## Where to go next
 
-- [README](../../../README.md) — feature, quick start, model choice, and
+- [README](README.md) — feature, quick start, model choice, and
   privacy.
 - [User guide](../../../docs/User-guide.md) — everyday usage, including the
   original prototype.
