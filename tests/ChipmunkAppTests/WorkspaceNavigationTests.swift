@@ -10,9 +10,27 @@ struct WorkspaceNavigationTests {
     /// only crashes when a later test's main-queue job reuses the memory.
     /// Keeping closed windows alive until process exit sidesteps that.
     private static var leakedWindows: [NSWindow] = []
-    private let allPages: [WorkspacePage] = [
-        .chat, .chip, .artifacts, .plugins, .review, .schedule, .settings
-    ]
+    private let allPages = WorkspacePage.allCases
+
+    @MainActor
+    @Test func menuVisibilityEchoesDoNotRewritePreferencesOrOverrideAnUnavailableWindow() {
+        var stored = true
+        var writes = [Bool]()
+        let preference = Binding(get: { stored }, set: { new in stored = new; writes.append(new) })
+        let hidden = ChipMenuVisibility.insertion(preference, ready: false)
+        #expect(!hidden.wrappedValue)
+        hidden.wrappedValue = false
+        #expect(stored && writes.isEmpty)
+        let menu = ChipMenuVisibility.insertion(preference, ready: true)
+        for _ in 0..<100 { menu.wrappedValue = true }
+        #expect(writes.isEmpty)
+        menu.wrappedValue = false
+        for _ in 0..<100 { menu.wrappedValue = false }
+        #expect(!stored && writes == [false])
+        // A Settings change must still reach an already-mounted menu.
+        preference.wrappedValue = true
+        #expect(menu.wrappedValue && writes == [false, true])
+    }
 
     @MainActor
     private func makeModel() -> (ChatViewModel, URL) {
@@ -50,6 +68,22 @@ struct WorkspaceNavigationTests {
     }
 
     @MainActor
+    @Test func statsIsAWorkspaceAndSettingsReturnsToIt() async throws {
+        let (model, directory) = makeModel()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let router = WorkspaceRouter()
+        #expect(WorkspaceCommand.typed(in: "/stats") == .stats)
+        router.perform(.stats, model: model)
+        #expect(router.page == .stats)
+        #expect(SidebarPins().more.contains(.stats))
+        router.open(.settings, model: model)
+        router.back(in: model)
+        #expect(router.page == .stats)
+        router.back(in: model)
+        #expect(router.page == .chat)
+    }
+
+    @MainActor
     @Test func newChatIsBlockedWhileStreamingAndMenuAvailabilityMatches() async throws {
         let (model, directory) = makeModel()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -71,7 +105,7 @@ struct WorkspaceNavigationTests {
     }
 
     @MainActor
-    @Test func settingsNavigationRemembersChipOnlyForBack() async throws {
+    @Test func settingsNavigationReturnsToChipOrChat() async throws {
         let (model, directory) = makeModel()
         defer { try? FileManager.default.removeItem(at: directory) }
         let router = WorkspaceRouter()

@@ -1199,13 +1199,8 @@ struct SessionStoreTests {
         let permissionProbe = PermissionFailureProbe(targetPath: fileURL.path)
         let failingStore = SessionStore(
             directory: dir,
-            replaceItem: { destination, replacement in
-                if replacement.lastPathComponent.contains(".rollback-") {
-                    throw CocoaError(.fileWriteNoPermission)
-                }
-                _ = try FileManager.default.replaceItemAt(
-                    destination, withItemAt: replacement
-                )
+            recordCheckpoint: { phase in
+                if phase == .beforeRollback { throw CocoaError(.fileWriteNoPermission) }
             },
             permissionSetter: { path, permissions in
                 try permissionProbe.setPermissions(path: path, permissions: permissions)

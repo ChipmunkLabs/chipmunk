@@ -10,9 +10,28 @@ struct ContentView<Destination: View>: View {
     @ViewBuilder let destination: () -> Destination
     private var active: Bool { page == .chat }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sidebarVisible = true
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(WorkspaceReadingWidth.key) private var readingWidth = WorkspaceReadingWidth.standard
+    @SceneStorage("sidebarVisible") private var sidebarVisible = true
     private var showsSidebar: Bool { sidebarVisible && page != .settings }
-    @State private var sidebarWidth: CGFloat = 258
+    @SceneStorage("sidebarWidth") private var sidebarWidth: Double = 258
+    @State private var highlightedMessage: UUID?
+    @State private var branchReview: ChatBranchReview?
+    @State private var retainedReplyPreview: RetainedReplyPreview?
+    @State private var retainedReplyIssue = false
+    @State private var branchIssue = false
+    @State private var bookmarkEdit: BookmarkEdit?
+    @State private var bookmarkIssue = false
+    @State private var outlineOpen = false
+    @State private var quickSwitchOpen = false
+    @State private var quickSwitchRestoreFocus = false
+    @State private var latestJump = UUID()
+    @State private var findOpen = false
+    @State private var findTerm = ""
+    @State private var findSelection = TranscriptFindSelection()
+    @State private var findBusy = false
+    @State private var appliedFind: TranscriptFindRequest?
+    @FocusState private var findFocused: Bool
     @GestureState private var resizeOffset: CGFloat = 0
     private let topInset: CGFloat = 5
 
@@ -20,9 +39,10 @@ struct ContentView<Destination: View>: View {
 
     /// Set once when the first session appears so the composer is immediately
     /// ready for keyboard input without stealing focus on later sidebar moves.
+    @State private var setup = false
     @State private var didInitialFocus = false
     @State private var focusComposerAfterStreaming = false
-    @FocusState private var composerFocused: Bool
+    @State private var composerFocused = false
     /// Whether the transcript should follow new streaming output. Driven
     /// by scroll geometry via `ScrollFollowState`: following stops when the
     /// reader scrolls up into earlier messages and resumes only when they
@@ -32,8 +52,17 @@ struct ContentView<Destination: View>: View {
 
     var body: some View {
         splitView
+            .focusedSceneValue(\.quickChatSwitch, QuickChatSwitchCommands(
+                show: { beginQuickSwitch() }, available: canSwitchChats && !quickSwitchOpen))
+            .focusedSceneValue(\.transcriptFindCommands, TranscriptFindCommands(
+                find: { if canFind { beginFind() } },
+                next: { stepFind(forward: true) }, previous: { stepFind(forward: false) },
+                canFind: canFind, canNavigate: canNavigateFind))
             // One stationary control survives both sides of the split-view
             // transition. The window safe area already clears the traffic lights.
+            .sheet(isPresented: $setup) {
+                LocalSetupSheet(model: viewModel)
+            }
             .overlay(alignment: .topLeading) {
                 if page != .settings {
                     sidebarToggleButton(help: sidebarVisible ? "Hide sidebar" : "Show sidebar")
@@ -55,14 +84,14 @@ struct ContentView<Destination: View>: View {
                 .background(.regularMaterial, ignoresSafeAreaEdges: .vertical)
                 .allowsHitTesting(showsSidebar)
                 .accessibilityHidden(!showsSidebar)
-                .disabled(!showsSidebar || viewModel.changingProvider)
+                .disabled(!showsSidebar || viewModel.changingProvider || viewModel.branchingChat)
             // Keep the chat mounted to preserve its draft and scroll position.
             ZStack {
                 detail
                     .id(viewModel.resetEpoch)
                     .opacity(active ? 1 : 0)
-                    .disabled(!active)
-                    .allowsHitTesting(active)
+                    .disabled(!active || viewModel.branchingChat)
+                    .allowsHitTesting(active && !viewModel.branchingChat)
                     .accessibilityHidden(!active)
                 if !active {
                     destination()
@@ -79,10 +108,56 @@ struct ContentView<Destination: View>: View {
         // traffic-light area, sidebar toggle, or app title. The
         // new-session control lives in the sidebar content instead.
         .toolbar(.hidden, for: .windowToolbar)
-        .alert("Rename chat", isPresented: $viewModel.showRenameAlert) {
-            TextField("Title", text: $viewModel.renameText)
-            Button("Rename") { viewModel.confirmRename() }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $quickSwitchOpen, onDismiss: {
+            if quickSwitchRestoreFocus && active && !viewModel.isStreaming { composerFocused = true }
+            quickSwitchRestoreFocus = false
+        }) {
+            QuickChatSwitcher(model: viewModel, history: viewModel.history, choose: openQuickChat)
+        }
+        .sheet(item: $bookmarkEdit) { edit in
+            BookmarkEditor(edit: edit) { label in
+                guard viewModel.current?.id == edit.sessionID,
+                      viewModel.current?.messages.contains(where: { $0.id == edit.messageID }) == true else { return false }
+                return viewModel.history.saveBookmark(chatID: edit.sessionID, messageID: edit.messageID,
+                                                      label: label, replacing: edit.original)
+            }
+        }
+        .alert("Couldn’t change bookmark", isPresented: $bookmarkIssue) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check that conversation storage is available and try again.")
+        }
+        .sheet(item:$retainedReplyPreview) { preview in
+            RetainedReplyRecoverySheet(model:viewModel,preview:preview)
+        }
+        .alert("Retained reply unavailable",isPresented:$retainedReplyIssue) {
+            Button("OK",role:.cancel){}
+        } message:{
+            Text("The retained reply or current conversation changed. Open a new review.")
+        }
+        .sheet(item: $branchReview) { review in
+            ChatBranchSheet(review: review) { title in
+                _ = try await viewModel.branchChat(review, title: title)
+            }
+        }
+        .alert("Conversation unavailable", isPresented: $branchIssue) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Wait for active work to finish, then choose the message again.")
+        }
+        .sheet(isPresented: $viewModel.showRenameAlert) {
+            VStack(alignment: .leading, spacing: 18) {
+                SheetHeading(icon: "pencil", title: "Rename chat", detail: "Give this conversation a name you’ll recognize.")
+                TextField("Chat title", text: $viewModel.renameText).workspaceField()
+                HStack {
+                    Spacer()
+                    Button("Cancel") { viewModel.showRenameAlert = false }
+                        .keyboardShortcut(.cancelAction).buttonStyle(ActionStyle(.quiet))
+                    Button("Rename") { viewModel.confirmRename() }
+                        .keyboardShortcut(.defaultAction).buttonStyle(ActionStyle(.primary))
+                        .disabled(viewModel.renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isStreaming)
+                }
+            }.padding(24).frame(width: 420)
         }
         .confirmationDialog(
             "Delete this chat?",
@@ -95,13 +170,19 @@ struct ContentView<Destination: View>: View {
             Text("The conversation will be removed from this Mac.")
         }
         .onAppear {
-            if viewModel.current == nil { composerFocused = true }
+            if active && viewModel.current == nil { composerFocused = true }
         }
         .onChange(of: active) { visible in
-            if !visible { composerFocused = false }
+            if !visible { outlineOpen = false; closeFind(restoreComposer: false); composerFocused = false }
             else if !viewModel.isStreaming { composerFocused = true }
         }
+        .onChange(of: canFind) { available in
+            if !available { outlineOpen = false; closeFind(restoreComposer: false) }
+        }
         .onChange(of: viewModel.current?.id) { newValue in
+            retainedReplyPreview=nil
+            outlineOpen = false
+            closeFind(restoreComposer: false)
             if active, !didInitialFocus, newValue != nil {
                 didInitialFocus = true
                 DispatchQueue.main.async {
@@ -112,7 +193,7 @@ struct ContentView<Destination: View>: View {
         .onChange(of: viewModel.composerFocusRequest) { _ in
             // New Session and Send request focus explicitly; switching
             // sessions from the sidebar does not steal keyboard focus.
-            guard active else { return }
+            guard active, !findOpen else { return }
             if viewModel.isStreaming {
                 // The composer is disabled while a reply streams; focus it
                 // when generation finishes instead of dropping the request.
@@ -125,7 +206,7 @@ struct ContentView<Destination: View>: View {
             }
         }
         .onChange(of: viewModel.isStreaming) { streaming in
-            guard active, !streaming, focusComposerAfterStreaming else { return }
+            guard active, !findOpen, !streaming, focusComposerAfterStreaming else { return }
             focusComposerAfterStreaming = false
             DispatchQueue.main.async {
                 composerFocused = true
@@ -154,7 +235,8 @@ struct ContentView<Destination: View>: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            ChatSidebar(model: viewModel, page: page, open: open, newChat: newChat)
+            ChatSidebar(model: viewModel, history: viewModel.history, page: page, open: open, newChat: newChat,
+                        quickSwitch: { beginQuickSwitch() })
                 .id(viewModel.resetEpoch)
             Divider().padding(.horizontal, 14)
             HStack(spacing: 4) {
@@ -179,20 +261,334 @@ struct ContentView<Destination: View>: View {
 
     // MARK: - Detail
 
+    private var needsConnectionGuide: Bool {
+        (viewModel.endpoint == nil || (!viewModel.connection.isConnected && !viewModel.discoveringModels)) && !viewModel.isGenerating
+    }
+
     private var detail: some View {
         let welcome = (viewModel.current?.messages.isEmpty ?? true) && !viewModel.isStreaming
         return VStack(spacing: 0) {
+            if let origin = viewModel.current?.branchOrigin { branchOriginBar(origin) }
             if welcome {
-                Spacer(minLength: 0)
-                HStack(spacing: 12) {
-                    ChipmunkMark(size: 56)
-                    Text("What can I help with?")
-                        .font(.system(size: 35, weight: .medium, design: .serif))
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                welcomePage
+            } else {
+                VStack(spacing: 0) {
+                    transcriptFindBar
+                    transcript
+                    composerDock(welcome: false)
+                        .padding(.horizontal, 24).padding(.bottom, 15).layoutPriority(1)
+                    if needsConnectionGuide {
+                        HStack(spacing: 10) {
+                            Image(systemName: "cpu").foregroundStyle(Color.warmAccent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Model connection needs attention").font(.callout.weight(.semibold))
+                                Text("Your conversation and draft remain available.").font(.caption).foregroundStyle(Color.readableSecondary)
+                            }
+                            Spacer(minLength: 0)
+                            Button("Connect a model…") { setup = true }.buttonStyle(ActionStyle(.secondary, compact: true))
+                        }
+                        .padding(10).frame(maxWidth: 720)
+                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 24).padding(.bottom, 10)
+                    }
                 }
-                .padding(.bottom, 24)
-                .accessibilityAddTraits(.isHeader)
-            } else if let session = viewModel.current {
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WorkspaceBackground())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.23), value: welcome)
+        .task(id: findRequest) { await refreshFind(findRequest) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !sidebarVisible { Color.clear.frame(height: 44).allowsHitTesting(false) }
+        }
+    }
+
+    private func branchOriginBar(_ origin: ChatBranchOrigin) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(.system(size: 15, weight: .medium)).foregroundStyle(Color.readableSecondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Branched from " + origin.sourceTitle).font(.callout.weight(.semibold))
+                    .lineLimit(1).truncationMode(.middle)
+                Text(origin.mode == .editPrompt ? "Original prompt copied into a new draft" : "Copied through the selected message")
+                    .font(.caption).foregroundStyle(Color.readableSecondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if viewModel.sessions.contains(where: { $0.id == origin.sourceSessionID }) {
+                Button("Open original") {
+                    closeFind(restoreComposer: false)
+                    Task { await viewModel.openSession(id: origin.sourceSessionID, messageID: origin.sourceMessageID) }
+                }.buttonStyle(ActionStyle(.secondary, compact: true))
+                    .disabled(viewModel.isGenerating || viewModel.resetting || viewModel.branchingChat)
+                    .help("Go to the original message without changing either conversation")
+            } else {
+                Text("Original unavailable").font(.caption).foregroundStyle(Color.readableSecondary)
+            }
+        }
+        .padding(9).frame(maxWidth: 740)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 24).padding(.top, 10)
+    }
+
+    private var canSwitchChats: Bool {
+        !viewModel.resetting && !viewModel.changingProvider && !viewModel.branchingChat && !viewModel.isGenerating
+            && !viewModel.projectActions.busy && !viewModel.projectActions.waiting && !viewModel.history.loadFailed
+            && viewModel.projects.valid && !setup && branchReview == nil && bookmarkEdit == nil
+            && !viewModel.showRenameAlert && !viewModel.showDeleteConfirm
+    }
+
+    private func beginQuickSwitch() {
+        guard canSwitchChats, !quickSwitchOpen else { return }
+        quickSwitchRestoreFocus = composerFocused
+        composerFocused = false
+        closeFind(restoreComposer: false)
+        outlineOpen = false
+        quickSwitchOpen = true
+    }
+
+    @MainActor private func openQuickChat(_ choice: QuickChatEntry) async throws {
+        guard canSwitchChats else { throw QuickChatIssue.busy }
+        try await QuickChatNavigation.open(choice, model: viewModel)
+        open(.chat)
+        quickSwitchRestoreFocus = true
+        viewModel.requestComposerFocus()
+    }
+
+    private func toggleBookmark(sessionID: String, messageID: UUID) {
+        guard viewModel.current?.id == sessionID,
+              viewModel.current?.messages.contains(where: { $0.id == messageID }) == true,
+              viewModel.history.toggleBookmark(chatID: sessionID, messageID: messageID)
+        else { bookmarkIssue = true; return }
+    }
+
+    private func editBookmark(sessionID: String, message: ChatMessage) {
+        guard viewModel.current?.id == sessionID,
+              viewModel.current?.messages.contains(where: { $0.id == message.id }) == true else {
+            bookmarkIssue = true; return
+        }
+        composerFocused = false
+        bookmarkEdit = BookmarkEdit(sessionID: sessionID, messageID: message.id,
+                                    original: viewModel.history.index.bookmark(chatID: sessionID, messageID: message.id),
+                                    preview: TranscriptOutlineEntry.preview(message.content))
+    }
+
+    private func jumpFromOutline(sessionID: String, messageID: UUID) {
+        outlineOpen = false
+        guard viewModel.current?.id == sessionID,
+              viewModel.current?.messages.contains(where: { $0.id == messageID }) == true else { return }
+        closeFind(restoreComposer: false)
+        viewModel.history.target = messageID
+    }
+
+    private func jumpLatestFromOutline(sessionID: String) {
+        outlineOpen = false
+        guard viewModel.current?.id == sessionID else { return }
+        closeFind(restoreComposer: false)
+        latestJump = UUID()
+    }
+
+    private func beginBranch(_ message: ChatMessage, mode: ChatBranchMode) {
+        guard let review = viewModel.branchReview(messageID: message.id, mode: mode) else {
+            branchIssue = true
+            return
+        }
+        composerFocused = false
+        closeFind(restoreComposer: false)
+        branchReview = review
+    }
+
+    /// Keep the first-run content scrollable on small windows and when the
+    /// connection details expand. A ready provider gets a simple chat opener;
+    /// an unconfigured or offline provider gets a clear primary setup card.
+    private var welcomePage: some View {
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(spacing: 18) {
+                    HStack(spacing: 12) {
+                        ChipmunkMark(size: 51)
+                        Text(needsConnectionGuide ? "Welcome to Chipmunk" : "What can I help with?")
+                            .font(.system(size: 32, weight: .medium, design: .serif))
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }.accessibilityAddTraits(.isHeader).padding(.bottom, 5)
+                    if needsConnectionGuide {
+                        FirstConnection(model: viewModel, setup: { setup = true }, join: { open(.macLink) })
+                    }
+                    composerDock(welcome: true)
+                    if !viewModel.isGenerating {
+                        if viewModel.draftPrompt.isEmpty {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 11) { launchers(showKeys: true) }
+                                HStack(spacing: 5) { launchers(showKeys: false) }
+                                VStack(spacing: 4) { launchers(showKeys: true) }
+                            }.disabled(!active || viewModel.resetting || viewModel.changingProvider || viewModel.branchingChat)
+                        }
+                        WorkspaceReadinessView(model: viewModel, setup: { setup = true }, open: { open($0) })
+                    }
+                }
+                .padding(.horizontal, 24).padding(.vertical, 26)
+                .frame(maxWidth: readingWidth.column)
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .center)
+            }
+        }
+    }
+
+    @ViewBuilder private func launchers(showKeys: Bool) -> some View {
+        launcher(.code, .code, showKeys: showKeys, help: "Open Code to repair a practice project or inspect your own files")
+        launcher(.artifact, .artifacts, showKeys: showKeys, help: "Open documents, code and saved checkpoints")
+        launcher(.mac, .macLink, showKeys: showKeys, help: "Review Mac and iPhone pairing options")
+    }
+
+    private func launcher(_ command: WorkspaceCommand, _ destination: WorkspacePage, showKeys: Bool, help: String) -> some View {
+        Button { open(destination) } label: {
+            HStack(spacing: 7) {
+                destination.icon.font(.system(size: 13)).accessibilityHidden(true)
+                Text(command.info.title)
+                if showKeys, let index = WorkspaceGuide.destinations.firstIndex(of: command) {
+                    Text("⌘\(index + 1)").font(.caption).foregroundStyle(Color.readableSecondary)
+                }
+            }
+        }
+        .buttonStyle(ActionStyle(.secondary, compact: true)).fixedSize().help(help)
+        .accessibilityLabel("Open " + command.info.title)
+        .accessibilityHint(help)
+        .accessibilityIdentifier("welcome-" + command.rawValue)
+    }
+
+    private var canFind: Bool {
+        active && !(viewModel.current?.messages.isEmpty ?? true) && !viewModel.resetting && !viewModel.changingProvider
+            && !setup && !viewModel.showRenameAlert && !viewModel.showDeleteConfirm
+            && branchReview == nil && bookmarkEdit == nil && !quickSwitchOpen && !viewModel.branchingChat
+    }
+
+    private var findRequest: TranscriptFindRequest? {
+        guard canFind, findOpen, let session = viewModel.current else { return nil }
+        return TranscriptFindRequest(session: session, term: findTerm)
+    }
+
+    private func beginFind() {
+        guard canFind else { return }
+        composerFocused = false
+        focusComposerAfterStreaming = false
+        outlineOpen = false
+        findOpen = true
+        findFocused = true
+    }
+
+    private func closeFind(restoreComposer: Bool = true) {
+        guard findOpen else { return }
+        findOpen = false
+        findFocused = false
+        findTerm = ""
+        findBusy = false
+        appliedFind = nil
+        findSelection.replace(with: [])
+        if restoreComposer && !viewModel.isStreaming { composerFocused = true }
+    }
+
+    private var canNavigateFind: Bool {
+        canFind && findOpen && !findBusy && appliedFind == findRequest && findSelection.selected != nil
+    }
+
+    private func stepFind(forward: Bool) {
+        guard canNavigateFind else { return }
+        findSelection.move(forward: forward)
+    }
+
+    @MainActor private func refreshFind(_ request: TranscriptFindRequest?) async {
+        guard let request, request == findRequest, let session = viewModel.current else { return }
+        guard !request.term.isEmpty else {
+            findSelection.replace(with: [])
+            appliedFind = request
+            findBusy = false
+            return
+        }
+        let sameQuery = appliedFind?.term == request.term && appliedFind?.sessionID == request.sessionID
+        findBusy = true
+        if !sameQuery { findSelection.replace(with: []) }
+        do {
+            try await Task.sleep(nanoseconds: 140_000_000)
+            let results = try await TranscriptSearch.load(session.messages, term: request.term)
+            guard request == findRequest, !Task.isCancelled else { return }
+            findSelection.replace(with: results, preserveSelection: sameQuery)
+            appliedFind = request
+            findBusy = false
+        } catch { /* A new query or closed bar cancels the former snapshot. */ }
+    }
+
+    private var transcriptFindBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if findOpen {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.readableSecondary).accessibilityHidden(true)
+                    TextField("Find in conversation", text: $findTerm)
+                        .textFieldStyle(.plain)
+                        .focused($findFocused)
+                        .onAppear { findFocused = true }
+                        .onSubmit { stepFind(forward: true) }
+                        .onExitCommand { closeFind() }
+                    if findBusy || appliedFind != findRequest { ProgressView().controlSize(.small).accessibilityLabel("Searching") }
+                    else if !findTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(findSelection.results.isEmpty ? "No matches" : "\(findSelection.position + 1) of \(findSelection.results.count) messages")
+                            .font(.caption).foregroundStyle(Color.readableSecondary).fixedSize()
+                    }
+                    findButton("chevron.up", label: "Previous matching message (⇧⌘G)") { stepFind(forward: false) }
+                        .disabled(!canNavigateFind)
+                    findButton("chevron.down", label: "Next matching message (⌘G)") { stepFind(forward: true) }
+                        .disabled(!canNavigateFind)
+                    Divider().frame(height: 20)
+                    Button("Done") { closeFind() }.buttonStyle(ActionStyle(.secondary, compact: true))
+                        .help("Close Find (Esc)")
+                }
+                if let hit = findSelection.selected, canNavigateFind {
+                    let excerpt = (Text(verbatim: hit.before) + Text(verbatim: hit.match).bold() + Text(verbatim: hit.after))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(hit.role == .user ? "You:" : "Chipmunk:").font(.caption.weight(.semibold))
+                        excerpt.font(.caption).lineLimit(2).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                    }.foregroundStyle(Color.readableSecondary).accessibilityElement(children: .combine)
+                }
+            } else {
+                HStack {
+                    Spacer()
+                    if let session = viewModel.current {
+                        findButton("rectangle.on.rectangle", label: "Open saved chat in reference window") {
+                            openWindow(id: ReferenceChatWindow.windowID, value: session.id)
+                        }.disabled(viewModel.resetting || viewModel.changingProvider || viewModel.branchingChat
+                                   || !viewModel.sessions.contains(where: { $0.id == session.id }))
+                        findButton("list.bullet.rectangle", label: "Conversation outline and bookmarks") {
+                            outlineOpen.toggle()
+                        }.disabled(!canFind)
+                            .popover(isPresented: $outlineOpen, arrowEdge: .bottom) {
+                                TranscriptOutline(session: session, history: viewModel.history,
+                                                  jump: { jumpFromOutline(sessionID: session.id, messageID: $0) },
+                                                  latest: { jumpLatestFromOutline(sessionID: session.id) })
+                            }
+                    }
+                    findButton("magnifyingglass", label: "Find in conversation (⌘F)") { beginFind() }
+                        .disabled(!canFind)
+                }
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, findOpen ? 9 : 0)
+        .frame(maxWidth: readingWidth.column)
+        .background {
+            if findOpen {
+                RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05))
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 5)
+    }
+
+    private func findButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).frame(width: 28, height: 28)
+        }
+        .buttonStyle(WorkspaceButtonStyle())
+        .accessibilityLabel(label).help(label)
+    }
+
+    @ViewBuilder private var transcript: some View {
+            if let session = viewModel.current {
+                let canBranch = viewModel.canBranchChat
                 GeometryReader { viewport in
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -201,18 +597,36 @@ struct ContentView<Destination: View>: View {
                                     ForEach(session.messages) { message in
                                         MessageRow(
                                             message: message,
+                                            chip: viewModel.chip,
                                             showRetry: !viewModel.isStreaming
                                                 && viewModel.canRetryLastReply
                                                 && message.id == session.messages.last?.id,
-                                            onRetry: { viewModel.retryLastReply() }
+                                            onRetry: { viewModel.retryLastReply() },
+                                            canBranch: canBranch,
+                                            branch: { beginBranch(message, mode: $0) },
+                                            bookmarkControl: MessageBookmarkControl(history: viewModel.history,
+                                                sessionID: session.id, messageID: message.id,
+                                                toggle: { toggleBookmark(sessionID: session.id, messageID: message.id) },
+                                                edit: { editBookmark(sessionID: session.id, message: message) }),
+                                            saveArtifact: { title, body, kind, language in
+                                                viewModel.artifacts.create(title: title, body: body, kind: kind,
+                                                                           language: language,
+                                                                           projectID: viewModel.projects.project(for: session.id)?.id,
+                                                                           label: "Saved from chat")
+                                                open(.artifacts)
+                                            }
                                         )
+                                        .id(message.id)
+                                        .background(message.id == (findOpen ? (canNavigateFind ? findSelection.selected?.id : nil) : highlightedMessage) ? Color.warmAccent.opacity(0.10) : Color.clear,
+                                                    in: RoundedRectangle(cornerRadius: 12))
+                                        .background(MessagePosition(id: message.id))
                                     }
                                     if viewModel.isStreaming {
                                         StreamingRow(draft: viewModel.draftReply)
                                     }
                                 }
                                 .padding(20)
-                                .frame(maxWidth: 760, alignment: .leading)
+                                .frame(maxWidth: readingWidth.column, alignment: .leading)
                                 .frame(maxWidth: .infinity)
 
                                 // Bottom sentinel sits after the content's
@@ -263,6 +677,47 @@ struct ContentView<Destination: View>: View {
                             }
                         }
                         .coordinateSpace(name: "transcriptScroll")
+                        .onPreferenceChange(VisibleMessageKey.self) { markers in
+                            guard session.id == viewModel.current?.id else { return }
+                            viewModel.history.setAnchor(scrollFollow.isFollowing ? nil : markers.first?.id, for: session.id)
+                        }
+                        .overlay(alignment: .bottom) {
+                            if !scrollFollow.isFollowing {
+                                Button {
+                                    closeFind(restoreComposer: false)
+                                    highlightedMessage = nil
+                                    viewModel.history.target = nil
+                                    scrollFollow.reset()
+                                    proxy.scrollTo("bottom", anchor: .bottom)
+                                } label: {
+                                    Image(systemName: "arrow.down").font(.body.weight(.medium)).frame(width: 32, height: 32)
+                                        .background(.regularMaterial, in: Circle()).overlay(Circle().stroke(Color.primary.opacity(0.1)))
+                                }
+                                .buttonStyle(.plain).padding(.bottom, 5).accessibilityLabel("Jump to latest")
+                            }
+                        }
+                        .onChange(of: findSelection.navigationRevision) { _ in
+                            guard findOpen, let id = findSelection.selected?.id else { return }
+                            scrollFollow.pause()
+                            proxy.scrollTo(id, anchor: .center)
+                        }
+                        .onChange(of: latestJump) { _ in
+                            highlightedMessage = nil
+                            viewModel.history.target = nil
+                            scrollFollow.reset()
+                            proxy.scrollTo("bottom", anchor: .bottom)
+                        }
+                        .onReceive(viewModel.history.$target) { id in
+                            if id != nil { closeFind(restoreComposer: false) }
+                            highlightedMessage = id
+                            if let id, session.messages.contains(where: { $0.id == id }) {
+                                scrollFollow.pause()
+                                DispatchQueue.main.async {
+                                    scrollFollow.pause()
+                                    proxy.scrollTo(id, anchor: .center)
+                                }
+                            }
+                        }
                         .onChange(of: viewport.size.height) { newHeight in
                             scrollFollow.update(
                                 contentHeight: transcriptMetrics.contentHeight,
@@ -291,9 +746,16 @@ struct ContentView<Destination: View>: View {
             } else {
                 Spacer(minLength: 0)
             }
-            VStack(spacing: 6) {
+    }
+
+    private func composerDock(welcome: Bool) -> some View {
+        VStack(spacing: 6) {
+                DraftStatus(history: viewModel.history)
                 if viewModel.isChipStreaming {
                     Button("Chip is replying · Show conversation") { open(.chip) }
+                        .buttonStyle(.link)
+                } else if let page = viewModel.workspaceGeneration {
+                    Button("\(page.rawValue) in progress · Show task") { open(page) }
                         .buttonStyle(.link)
                 } else if let notice = viewModel.errorNotice {
                     ErrorBanner(
@@ -301,25 +763,17 @@ struct ContentView<Destination: View>: View {
                         onAction: { performErrorAction(notice.action) },
                         onDismiss: { viewModel.dismissError() }
                     )
+                } else if viewModel.hasRetainedReply {
+                    Button("Review retained reply…"){performErrorAction(.reviewPendingReply)}
+                        .buttonStyle(.link)
                 } else if !["", "done", "streaming…"].contains(viewModel.statusMessage) {
                     Text(viewModel.statusMessage).font(.caption).foregroundStyle(Color.readableSecondary)
                 }
-                PromptBox(model: viewModel, focused: $composerFocused, welcome: welcome)
+                PromptBox(model: viewModel, focused: $composerFocused, welcome: welcome,
+                          managePlugins: { open(.plugins) })
                     .padding(.top, welcome ? 0 : 14)
             }
             .frame(maxWidth: 720)
-            .padding(.horizontal, 24).padding(.bottom, 18)
-            .layoutPriority(1)
-            if welcome { Spacer(minLength: 0) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(WorkspaceBackground())
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.23), value: welcome)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if !welcome && !sidebarVisible {
-                Color.clear.frame(height: 44).allowsHitTesting(false)
-            }
-        }
     }
 
     private func performErrorAction(_ action: ChatErrorNotice.Action?) {
@@ -330,6 +784,12 @@ struct ContentView<Destination: View>: View {
             Task { await viewModel.refreshConnection() }
         case .reloadSessions:
             Task { await viewModel.refreshSessions() }
+        case .reviewPendingReply:
+            Task {
+                do {
+                    retainedReplyPreview=try await viewModel.prepareRetainedReply()
+                } catch {retainedReplyIssue=true}
+            }
         case nil:
             break
         }
@@ -351,7 +811,7 @@ struct ContentView<Destination: View>: View {
     /// bottom; scrolling up leaves their position untouched as new output
     /// arrives.
     private func followBottom(_ proxy: ScrollViewProxy) {
-        guard scrollFollow.isFollowing else { return }
+        guard !findOpen, viewModel.followsLiveReply, scrollFollow.isFollowing else { return }
         proxy.scrollTo("bottom", anchor: .bottom)
     }
 
@@ -361,8 +821,14 @@ struct ContentView<Destination: View>: View {
     private func resetScrollFollow(_ proxy: ScrollViewProxy) {
         scrollFollow.reset()
         transcriptMetrics = TranscriptMetrics(contentHeight: 0, offset: 0)
+        let restore = viewModel.current.flatMap { viewModel.history.anchors[$0.id] }
         DispatchQueue.main.async {
-            proxy.scrollTo("bottom", anchor: .bottom)
+            if let id = viewModel.history.target ?? restore {
+                scrollFollow.pause()
+                proxy.scrollTo(id, anchor: viewModel.history.target == nil ? .top : .center)
+            } else {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
         }
     }
 
@@ -398,7 +864,7 @@ struct ContentView<Destination: View>: View {
                 Spacer(minLength: 0)
             }
             if case .connected = viewModel.connection {
-                Text(verbatim: viewModel.endpoint?.url.absoluteString ?? "")
+                Text(verbatim: viewModel.endpoint?.label ?? "")
                     .font(.caption2)
                     .foregroundStyle(Color.readableSecondary)
                     .lineLimit(1)
@@ -412,7 +878,14 @@ struct ContentView<Destination: View>: View {
     }
 
     private var connectionSummary: String {
-        if viewModel.endpoint == nil { return "No API set" }
+        if viewModel.endpoint == nil { return "Choose a local model" }
+        if viewModel.endpoint?.isOnDevice == true {
+            switch viewModel.connection {
+            case .checking: return "Checking availability…"
+            case .connected: return "On-device model ready"
+            case .unavailable: return "Model unavailable"
+            }
+        }
         switch viewModel.connection {
         case .checking:
             return "Connecting…"
@@ -446,10 +919,47 @@ private struct TranscriptMetrics: Equatable {
     var offset: Double
 }
 
+private struct VisibleMessageKey: PreferenceKey {
+    static var defaultValue: [MessagePosition] = []
+    static func reduce(value: inout [MessagePosition], nextValue: () -> [MessagePosition]) {
+        if value.isEmpty { value = nextValue() }
+    }
+}
+
+private struct MessagePosition: View, Equatable {
+    let id: UUID
+    var body: some View {
+        GeometryReader { frame in
+            Color.clear.preference(key: VisibleMessageKey.self,
+                                   value: frame.frame(in: .named("transcriptScroll")).maxY > 0 ? [self] : [])
+        }
+    }
+}
+
+private struct DraftStatus: View {
+    @ObservedObject var history: ChatHistory
+    var body: some View {
+        if let issue = history.issue {
+            HStack {
+                Text(issue).font(.callout)
+                if !history.loadFailed { Button("Retry") { history.flush() }.buttonStyle(.link) }
+            }.foregroundStyle(.orange)
+        }
+    }
+}
+
 private struct MessageRow: View {
+    @AppStorage(WorkspaceReadingSize.key) private var reading = WorkspaceReadingSize.standard
+    @AppStorage(WorkspaceReadingWidth.key) private var readingWidth = WorkspaceReadingWidth.standard
+    @Environment(\.schedulePrompt) private var schedule
     let message: ChatMessage
+    var chip: ChipConversation?
     var showRetry: Bool = false
     var onRetry: () -> Void = {}
+    var canBranch = false
+    var branch: (ChatBranchMode) -> Void = { _ in }
+    var bookmarkControl: MessageBookmarkControl?
+    var saveArtifact: (String, String, Artifact.Kind, String) -> Void = { _, _, _, _ in }
 
     var body: some View {
         switch message.role {
@@ -461,18 +971,39 @@ private struct MessageRow: View {
                         Text("You")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.readableSecondary)
+                        if let count = message.reviewedImageCount, (1...3).contains(count) {
+                            Label(count == 1 ? "1 image reviewed" : "\(count) images reviewed", systemImage: "photo")
+                                .font(.caption2).foregroundStyle(Color.readableSecondary)
+                                .help("Image data is not saved or reused. This label records review, not proof of delivery.")
+                        } else if message.reviewedContext == true {
+                            Label("Reviewed context", systemImage: "checkmark.shield")
+                                .font(.caption2).foregroundStyle(Color.readableSecondary)
+                                .help("Earlier messages were selected for this request. Review context again for a new request.")
+                        }
                         if !message.content.isEmpty {
                             MessageCopyButton(content: message.content, role: .user)
+                            Button { branch(.editPrompt) } label: {
+                                Image(systemName: "pencil").foregroundStyle(Color.readableSecondary).frame(width: 24, height: 24)
+                            }.buttonStyle(WorkspaceButtonStyle()).disabled(!canBranch || message.state != .complete)
+                                .accessibilityLabel("Edit in new branch").help("Edit this prompt in a separate chat")
+                            branchButton
+                            if let bookmarkControl { bookmarkControl }
+                            Button { schedule(message.content) } label: {
+                                Image(systemName: "calendar.badge.plus").foregroundStyle(Color.readableSecondary)
+                                    .frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(WorkspaceButtonStyle()).help("Schedule this prompt…")
+                            .accessibilityLabel("Schedule this prompt")
                         }
                     }
                     Text(message.content)
-                        .font(.system(size: 15))
-                        .lineSpacing(3)
+                        .font(.system(size: reading.pointSize))
+                        .lineSpacing(reading.lineSpacing)
                         .textSelection(.enabled)
                         .padding(.horizontal, 16).padding(.vertical, 11)
                         .background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                .frame(maxWidth: 560, alignment: .trailing)
+                .frame(maxWidth: readingWidth.userBubble, alignment: .trailing)
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 3) {
@@ -481,11 +1012,34 @@ private struct MessageRow: View {
                     Text("Chipmunk")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.readableSecondary)
+                    if let receipt = message.receipt {
+                        RouteLabel(receipt: receipt)
+                    }
                     if message.state != .complete {
                         MessageStateBadge(state: message.state)
                     }
                     if !message.content.isEmpty {
                         MessageCopyButton(content: message.content, role: .assistant)
+                        branchButton
+                        if let bookmarkControl { bookmarkControl }
+                        if message.state == .complete {
+                            Menu {
+                                Button("Save response as document") {
+                                    saveArtifact(Artifact.suggestedTitle(message.content), message.content, .document, "")
+                                }
+                                ForEach(Array(ChatArtifact.extract(from: [message]).enumerated()), id: \.element.id) { index, block in
+                                    Button("Save \(block.language) block \(index + 1)") {
+                                        saveArtifact("\(block.language) snippet", block.code, .code, block.language)
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "square.on.square").foregroundStyle(Color.readableSecondary)
+                                    .frame(width: 24, height: 24)
+                            }
+                            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(WorkspaceButtonStyle()).fixedSize()
+                            .accessibilityLabel("Save to Artifacts").help("Save to Artifacts")
+                            if let chip { AskChipButton(chip: chip, title: "Chat reply", text: message.content) }
+                        }
                     }
                 }
                 // Free-form text, no surrounding box. Every assistant
@@ -508,13 +1062,23 @@ private struct MessageRow: View {
                 // above, and stays out of the retry's model context.
                 if showRetry, message.state == .failed || message.state == .interrupted {
                     Button("Retry", action: onRetry)
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ActionStyle(compact: true))
                         .padding(.top, 2)
                         .help("Generate a new reply to the original prompt")
                         .accessibilityHint("Generates a new reply to your original prompt")
                 }
             }
         }
+    }
+
+    private var branchButton: some View {
+        Button { branch(.throughMessage) } label: {
+            Image(systemName: "arrow.triangle.branch").foregroundStyle(Color.readableSecondary)
+                .frame(width: 24, height: 24)
+        }.buttonStyle(WorkspaceButtonStyle())
+            .disabled(!canBranch)
+            .accessibilityLabel("Branch from here")
+            .help("Create a new chat through this message")
     }
 
     private var stateExplanation: String? {
@@ -584,7 +1148,7 @@ private struct MessageStateBadge: View {
     }
 }
 
-private struct MessageCopyButton: View {
+struct MessageCopyButton: View {
     let content: String
     let role: MessageRole
 
@@ -652,7 +1216,7 @@ private struct ErrorBanner: View {
                     Spacer(minLength: 8)
                     if let action = notice.action {
                         Button(actionTitle(for: action), action: onAction)
-                            .buttonStyle(.bordered)
+                            .buttonStyle(ActionStyle(compact: true))
                             .controlSize(.small)
                             .help(actionHelp(for: action))
                     }
@@ -694,6 +1258,7 @@ private struct ErrorBanner: View {
         switch action {
         case .retryLastReply, .retryConnection: return "Retry"
         case .reloadSessions: return "Reload"
+        case .reviewPendingReply: return "Review reply"
         }
     }
 
@@ -702,6 +1267,7 @@ private struct ErrorBanner: View {
         case .retryLastReply: return "Generate a new reply to the original prompt"
         case .retryConnection: return "Reload local models"
         case .reloadSessions: return "Reload the session list"
+        case .reviewPendingReply: return "Review or copy the retained reply separately"
         }
     }
 }

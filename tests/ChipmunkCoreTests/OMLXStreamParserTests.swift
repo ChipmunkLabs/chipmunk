@@ -41,7 +41,7 @@ struct OMLXStreamParserTests {
     }
 
     @Test func malformedLineCountedButGoodTokensKept() {
-        let body = Data((contentChunk("Hi") + "data: not json{\n" + finishChunk() + doneSentinel).utf8)
+        let body = Data((contentChunk("Hi") + "data: not json{\n\n" + finishChunk() + doneSentinel).utf8)
         let result = OMLXStreamParser.parse(body: body)
         #expect(result.fullText == "Hi")
         #expect(result.completed)
@@ -61,5 +61,18 @@ struct OMLXStreamParserTests {
         let result = OMLXStreamParser.parse(body: body)
         #expect(result.fullText == "🐿️ hi")
         #expect(result.completed)
+    }
+    @Test func reportedUsageEventsAreCountedWithoutInventingMissingAmounts() {
+        var parser = OMLXStreamParser()
+        _ = parser.feed(#"data: {"choices":[{"delta":{"content":"Hi"}}]}"#)
+        _ = parser.feed(#"data: {"choices":[{"finish_reason":"stop"}]}"#)
+        #expect(parser.result().inputTokens == nil && parser.result().outputTokens == nil)
+        _ = parser.feed(#"data: {"choices":[],"usage":{"prompt_tokens":23,"completion_tokens":4}}"#)
+        #expect(parser.result().inputTokens == 23 && parser.result().outputTokens == 4)
+        _ = parser.feed(#"data: {"choices":[],"usage":{"prompt_tokens":true,"completion_tokens":-1}}"#)
+        #expect(parser.result().inputTokens == 23 && parser.result().outputTokens == 4)
+        var bad = OMLXStreamParser()
+        _ = bad.feed(#"data: {"choices":[],"usage":{"prompt_tokens":2.3,"completion_tokens":"4"}}"#)
+        #expect(bad.result().inputTokens == nil && bad.result().outputTokens == nil)
     }
 }

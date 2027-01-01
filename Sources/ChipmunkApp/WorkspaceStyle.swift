@@ -12,16 +12,9 @@ extension Color {
 
 struct WorkspaceBackground: View {
     @Environment(\.colorScheme) private var scheme
-
+    @AppStorage(WorkspaceSurfaceStyle.storageKey) private var surface = WorkspaceSurfaceStyle.studio
     var body: some View {
-        Group {
-            if scheme == .dark {
-                Color(red: 0.115, green: 0.115, blue: 0.12)
-            } else {
-                Color(red: 0.988, green: 0.985, blue: 0.978)
-            }
-        }
-        .ignoresSafeArea()
+        surface.surface(dark: scheme == .dark).color.ignoresSafeArea()
     }
 }
 

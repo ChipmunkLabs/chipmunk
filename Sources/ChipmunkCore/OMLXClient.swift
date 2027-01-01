@@ -30,9 +30,13 @@ public actor OMLXClient {
     static let maxLineBytes = 1 << 20 // 1 MiB
     static let maxResponseBytes = 32 << 20 // 32 MiB
 
+    /// Opaque per-instance witness, never a key or account identifier.
+    public nonisolated let reviewedClientID = UUID()
+
     private let baseURL: URL
     private let session: URLSession
     private let customEndpoint: LocalAPIEndpoint?
+    private var usage: ModelUsageHooks?
     private var apiRoot: URL { customEndpoint?.url ?? baseURL.appendingPathComponent("v1") }
 
     private static let localSession: URLSession = {
@@ -44,11 +48,12 @@ public actor OMLXClient {
     }()
 
     /// Custom servers do not inherit oMLX credentials or browser state.
-    public init(endpoint: LocalAPIEndpoint, apiKey: String? = nil, session: URLSession? = nil) {
+    public init(endpoint: LocalAPIEndpoint, apiKey: String? = nil, session: URLSession? = nil, usage: ModelUsageHooks? = nil) {
         self.customEndpoint = endpoint
         self.baseURL = endpoint.url
         self.configuredAPIKey = apiKey
         self.session = session ?? Self.localSession
+        self.usage = usage
     }
 
     private let configuredAPIKey: String?
@@ -57,13 +62,25 @@ public actor OMLXClient {
     public init(
         baseURL: URL = URL(string: "http://127.0.0.1:8000")!,
         apiKey: String? = nil,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        usage: ModelUsageHooks? = nil
     ) {
         self.customEndpoint = nil
         self.baseURL = baseURL
         self.configuredAPIKey = apiKey
         self.session = session
+        self.usage = usage
     }
+
+    /// An explicit reviewed route must bind the client that will send the
+    /// request, not just a UI selection. The legacy auto-discovered oMLX
+    /// client has no exact reviewed custom identity and cannot satisfy it.
+    public nonisolated func matchesReviewedEndpoint(_ reviewed: LocalAPIEndpoint) -> Bool {
+        guard let customEndpoint else { return false }
+        return customEndpoint.url.absoluteString.utf8.elementsEqual(reviewed.url.absoluteString.utf8)
+    }
+
+    public func setUsageHooks(_ hooks: ModelUsageHooks) { usage = hooks }
 
     /// API key resolution: an explicitly supplied key, then the
     /// OMLX_API_KEY environment variable, then `auth.api_key` in the
@@ -121,25 +138,33 @@ public actor OMLXClient {
         }
     }
 
-    public func listModels() async throws -> [ModelInfo] {
+    public func listModels() async throws -> [ModelInfo] { try await listCatalog().models }
+
+    public func listCatalog() async throws -> LocalModelCatalog {
+        if customEndpoint?.isOnDevice == true { return try LocalModelCatalog(appleModels: AppleOnDevice.catalog()) }
         var request = URLRequest(url: apiRoot.appendingPathComponent("models"))
         request.timeoutInterval = 5
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         setAuth(on: &request)
-        let data: Data
-        let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: LocalRedirectPolicy.shared)
-        } catch {
-            throw ModelServerError.transport(error.localizedDescription)
-        }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw ModelServerError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1, "")
-        }
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let models = (obj["data"] ?? obj["models"]) as? [[String: Any]] else {
-            throw ModelServerError.transport("unexpected /v1/models response")
-        }
-        return models.compactMap(ModelInfo.init(catalogEntry:))
+            let (bytes, response) = try await session.bytes(for: request, delegate: LocalRedirectPolicy.shared)
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == request.url else {
+                throw ModelServerError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1, "")
+            }
+            guard response.expectedContentLength <= LocalModelCatalog.maxBytes else { throw LocalModelCatalog.Invalid.oversized }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < LocalModelCatalog.maxBytes else { throw LocalModelCatalog.Invalid.oversized }
+                data.append(byte)
+            }
+            try Task.checkCancellation()
+            return try LocalModelCatalog(data: data)
+        } catch let error as ModelServerError { throw error }
+        catch let error as LocalModelCatalog.Invalid { throw ModelServerError.transport(error.localizedDescription) }
+        catch { throw ModelServerError.transport(error.localizedDescription) }
     }
 
     /// Stream a chat completion. `onDelta` receives each token as it arrives.
@@ -152,8 +177,111 @@ public actor OMLXClient {
         messages: [ChatMessage],
         systemPrompt: String? = nil,
         reasoningEffort: String? = nil,
+        budgetOverride: LocalInferenceBudget? = nil,
+        generation: LocalGenerationContract = .plainText,
+        reportUsage: @escaping @Sendable (Int?, Int?) async -> Void = { _, _ in },
         onDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> OMLXStreamResult {
+        try Task.checkCancellation()
+        let maximumInputBytes = 2 * 1024 * 1024
+        var inputBytes = systemPrompt?.utf8.count ?? 0
+        guard messages.count <= 4096, inputBytes <= maximumInputBytes else {
+            throw ModelServerError.transport("Local input exceeds Chipmunk's input bound; no inference was sent. Review a smaller context.")
+        }
+        for message in messages {
+            let size = message.content.utf8.count
+            guard size <= maximumInputBytes - inputBytes else {
+                throw ModelServerError.transport("Local input exceeds Chipmunk's input bound; no inference was sent. Review a smaller context.")
+            }
+            inputBytes += size
+        }
+        if generation != .plainText {
+            guard customEndpoint?.isOnDevice == true, model.utf8.elementsEqual(AppleOnDevice.modelID.utf8),
+                  messages.count == 1, messages.first?.role == .user, reasoningEffort == nil else {
+                throw ModelServerError.transport("This response format requires one Apple on-device request and no provider fallback.")
+            }
+        }
+        if customEndpoint?.isOnDevice == true {
+            let check = try await AppleOnDevice.contextCheck(model: model, messages: messages, system: systemPrompt, generation: generation)
+            if check.exceeded { throw AppleOnDevice.Issue.tooLong }
+        }
+        try Task.checkCancellation()
+        let witness = ReportedModelUsageWitness()
+        let report: @Sendable (Int?, Int?) async -> Void = { input, output in
+            if let value = witness.record(input: input, output: output) {
+                await reportUsage(value.input, value.output)
+            }
+        }
+        let observer = usage
+        let configured = await observer?.localBudget() ?? .unrestricted
+        let requestedBudget = budgetOverride.map { configured.tightened(by: $0) } ?? configured
+        let budget = requestedBudget.tightened(by: generation.localBudget)
+        let id = try await observer?.begin(model, customEndpoint?.isOnDevice == true)
+        do {
+            try Task.checkCancellation()
+            let first = FirstVisibleTextProbe()
+            let rawResult = try await streamWithBudget(budget, model: model, messages: messages, systemPrompt: systemPrompt,
+                                                    reasoningEffort: reasoningEffort, generation: generation, reportUsage: report) { delta in
+                guard !Task.isCancelled else { return }
+                if let observer, let id, first.claim(delta) { await observer.firstVisibleDelta(id) }
+                await onDelta(delta)
+            }
+            await report(rawResult.inputTokens, rawResult.outputTokens)
+            let counts = witness.current
+            let result = OMLXStreamResult(fullText: rawResult.fullText, completed: rawResult.completed,
+                doneReason: rawResult.doneReason, malformed: rawResult.malformed,
+                inputTokens: counts.input, outputTokens: counts.output, localStop: rawResult.localStop)
+            if let id, let observer {
+                let outcome: ModelUsageHooks.Outcome
+                switch result.disposition {
+                case .complete: outcome = .completed
+                case .incomplete, .outputLimit: outcome = .interrupted
+                default: outcome = .failed
+                }
+                await observer.finish(id, outcome, result.inputTokens, result.outputTokens)
+            }
+            return result
+        } catch {
+            if let id, let observer {
+                let outcome: ModelUsageHooks.Outcome
+                if error is CancellationError || Task.isCancelled { outcome = .cancelled }
+                else if case ModelServerError.incomplete = error { outcome = .interrupted }
+                else if (error as? AppleOnDevice.Issue) == .interrupted { outcome = .interrupted }
+                else { outcome = .failed }
+                let counts = witness.current
+                await observer.finish(id, outcome, counts.input, counts.output)
+            }
+            throw error
+        }
+    }
+
+    private func streamWithBudget(
+        _ budget: LocalInferenceBudget, model: String, messages: [ChatMessage],
+        systemPrompt: String?, reasoningEffort: String?, generation: LocalGenerationContract,
+        reportUsage: @escaping @Sendable (Int?, Int?) async -> Void,
+        onDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> OMLXStreamResult {
+        guard budget.enabled else {
+            return try await streamUntracked(model: model, messages: messages, systemPrompt: systemPrompt,
+                                             reasoningEffort: reasoningEffort, generation: generation, reportUsage: reportUsage, onDelta: onDelta)
+        }
+        return try await LocalInferenceRace.run(
+            visibleBytes: budget.output.bytes ?? Self.maxResponseBytes,
+            timeout: budget.time.seconds.map { .seconds($0) }, receive: onDelta
+        ) { receive in
+            try await self.streamUntracked(model: model, messages: messages,
+                systemPrompt: systemPrompt, reasoningEffort: reasoningEffort, generation: generation, reportUsage: reportUsage, onDelta: receive)
+        }
+    }
+
+    private func streamUntracked(
+        model: String, messages: [ChatMessage], systemPrompt: String?, reasoningEffort: String?, generation: LocalGenerationContract,
+        reportUsage: @escaping @Sendable (Int?, Int?) async -> Void,
+        onDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> OMLXStreamResult {
+        if customEndpoint?.isOnDevice == true {
+            return try await AppleOnDevice.stream(model: model, messages: messages, system: systemPrompt, generation: generation, reportUsage: reportUsage, onDelta: onDelta)
+        }
         var request = URLRequest(url: apiRoot.appendingPathComponent("chat/completions"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -187,9 +315,11 @@ public actor OMLXClient {
         } catch {
             throw ModelServerError.transport(error.localizedDescription)
         }
+        defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            // A server can echo a rejected token in the response body.
-            if customEndpoint != nil, configuredAPIKey != nil {
+            // A custom server can echo prompts or secrets in an error body,
+            // even if the app didn't attach an API key.
+            if customEndpoint != nil {
                 throw ModelServerError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1, "")
             }
             // Drain the error body for a useful message, if the server
@@ -213,22 +343,19 @@ public actor OMLXClient {
         // exceeding a bound is a transport failure (saved as failed,
         // never complete).
         var parser = OMLXStreamParser()
-        var lineData = Data()
-        var totalBytes = 0
+        var framing = SSEWireFramer(maximumLineBytes: Self.maxLineBytes, maximumEventBytes: Self.maxLineBytes,
+                                    maximumStreamBytes: Self.maxResponseBytes)
         do {
             for try await byte in bytes {
-                totalBytes += 1
-                if totalBytes > Self.maxResponseBytes || lineData.count > Self.maxLineBytes {
-                    throw ModelServerError.transport("stream exceeded size limit")
-                }
-                if byte == UInt8(ascii: "\n") {
-                    let line = String(decoding: lineData, as: UTF8.self)
-                    lineData.removeAll(keepingCapacity: true)
-                    if let token = parser.feed(line) {
-                        await onDelta(token)
+                if let output = try framing.feed(byte) {
+                    switch output {
+                    case .event(let event):
+                        let token = parser.feed(event)
+                        let counts = parser.reportedUsage
+                        if counts.input != nil || counts.output != nil { await reportUsage(counts.input, counts.output) }
+                        if let token { await onDelta(token) }
+                    case .malformed: parser.noteMalformed()
                     }
-                } else {
-                    lineData.append(byte)
                 }
             }
         } catch is CancellationError {
@@ -237,13 +364,19 @@ public actor OMLXClient {
             throw CancellationError()
         } catch let serverError as ModelServerError {
             throw serverError
+        } catch is SSEWireFramer.Issue {
+            throw ModelServerError.transport("stream exceeded size limit")
         } catch {
             throw ModelServerError.transport(error.localizedDescription)
         }
-        if !lineData.isEmpty {
-            let line = String(decoding: lineData, as: UTF8.self)
-            if let token = parser.feed(line) {
-                await onDelta(token)
+        if let output = framing.finish() {
+            switch output {
+            case .event(let event):
+                        let token = parser.feed(event)
+                        let counts = parser.reportedUsage
+                        if counts.input != nil || counts.output != nil { await reportUsage(counts.input, counts.output) }
+                        if let token { await onDelta(token) }
+            case .malformed: parser.noteMalformed()
             }
         }
 

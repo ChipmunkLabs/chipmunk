@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import ChipmunkCore
 @testable import ChipmunkApp
@@ -260,11 +262,17 @@ private actor GatedSessionStore: SessionStoring {
     func appendMessage(
         _ message: ChatMessage, to session: Session, lease: SessionWriteLease?
     ) async throws -> Session {
+        try await appendMessage(message, to: session, selectingModel: nil, lease: lease)
+    }
+
+    func appendMessage(
+        _ message: ChatMessage, to session: Session, selectingModel: String?, lease: SessionWriteLease?
+    ) async throws -> Session {
         defer { finishedAppendMessages += 1 }
         try await pauseIfNeeded("appendMessage", after: false)
         try failIfNeeded("appendMessage")
         do {
-            let result = try await base.appendMessage(message, to: session, lease: lease)
+            let result = try await base.appendMessage(message, to: session, selectingModel: selectingModel, lease: lease)
             try await pauseIfNeeded("appendMessage", after: true)
             return result
         } catch {
@@ -325,19 +333,25 @@ private actor GatedSessionStore: SessionStoring {
         return result
     }
 
+    func beginStreamingDraft(anchor: StreamingDraftAnchor, messageID: UUID, receipt: InferenceReceipt?) async throws -> StreamingDraftCursor {
+        try await pauseIfNeeded("beginStreamingDraft", after: false)
+        return try await base.beginStreamingDraft(anchor: anchor, messageID: messageID, receipt: receipt)
+    }
+    func appendStreamingDraft(anchor: StreamingDraftAnchor, messageID: UUID, cursor: StreamingDraftCursor,
+                              delta: String, receipt: InferenceReceipt?) async throws -> StreamingDraftCursor {
+        try await base.appendStreamingDraft(anchor: anchor, messageID: messageID, cursor: cursor, delta: delta, receipt: receipt)
+    }
     func saveStreamingDraft(
-        sessionID: String, messageID: UUID, content: String
+        anchor: StreamingDraftAnchor, messageID: UUID, content: String, receipt: InferenceReceipt?
     ) async throws {
-        try await base.saveStreamingDraft(
-            sessionID: sessionID, messageID: messageID, content: content
-        )
+        try await base.saveStreamingDraft(anchor: anchor, messageID: messageID, content: content, receipt: receipt)
     }
 
     func discardStreamingDraft(sessionID: String, messageID: UUID) async {
         await base.discardStreamingDraft(sessionID: sessionID, messageID: messageID)
     }
 
-    func recoverStreamingDrafts() async {
+    func recoverStreamingDrafts() async -> StreamingDraftRecoveryReport {
         await base.recoverStreamingDrafts()
     }
 }
@@ -591,7 +605,7 @@ private final class OrchestrationFixture {
     let client: OMLXClient
     let viewModel: ChatViewModel
 
-    init(responses: [ScriptedResponse]) {
+    init(responses: [ScriptedResponse], persistWorkspace: Bool = false) {
         let id = UUID().uuidString
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("chipmunk-orchestration-\(id)", isDirectory: true)
@@ -610,6 +624,7 @@ private final class OrchestrationFixture {
         let viewModel = ChatViewModel(
             store: gatedStore,
             client: client,
+            workspaceDirectory: persistWorkspace ? dir.appendingPathComponent("workspace") : nil,
             autoLoad: false
         )
         viewModel.selectedModel = "stub-model"
@@ -932,6 +947,30 @@ struct ChipConversationTests {
 
 @MainActor
 struct ChatViewModelOrchestrationTests {
+    private static var retainedReplyWindows:[NSWindow]=[]
+
+    private static func captureRetainedReply(model:ChatViewModel,preview:RetainedReplyPreview) async throws {
+        let directory=URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(".build/out/workspace-review")
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        _=NSApplication.shared
+        for (label,scheme,appearance) in [("light",ColorScheme.light,NSAppearance.Name.aqua),("dark",ColorScheme.dark,NSAppearance.Name.darkAqua)] {
+            let view=RetainedReplyRecoverySheet(model:model,preview:preview)
+                .background(Color(nsColor:.windowBackgroundColor)).environment(\.colorScheme,scheme)
+            let host=NSHostingView(rootView:view)
+            let size=host.fittingSize
+            let window=NSWindow(contentRect:NSRect(origin:NSPoint(x:-12000,y:-12000),size:size),styleMask:[.borderless],backing:.buffered,defer:false)
+            window.isReleasedWhenClosed=false;window.appearance=NSAppearance(named:appearance);window.contentView=host;window.orderBack(nil)
+            try await Task.sleep(for:.milliseconds(80))
+            host.layoutSubtreeIfNeeded()
+            let bitmap=try #require(host.bitmapImageRepForCachingDisplay(in:host.bounds))
+            host.cacheDisplay(in:host.bounds,to:bitmap)
+            let png=try #require(bitmap.representation(using:.png,properties:[:]))
+            #expect(png.count>5_000)
+            try png.write(to:directory.appendingPathComponent("retained-reply-\(label).png"))
+            window.orderOut(nil);retainedReplyWindows.append(window)
+        }
+    }
+
     @Test func rapidDuplicateSendStartsOnlyOneGeneration() async throws {
         let fx = OrchestrationFixture(responses: [
             ScriptedResponse(body: SSE.complete(["answer"])),
@@ -1753,6 +1792,86 @@ struct ChatViewModelOrchestrationTests {
         ])
     }
 
+    @Test func sameRetainedMessageIDAtDifferentSavedPositionCannotClearPendingCopy() async throws {
+        let fx=OrchestrationFixture(responses:[ScriptedResponse(body:SSE.complete(["retained answer"]))])
+        defer{fx.cleanup()}
+        let model=fx.viewModel
+        await fx.gatedStore.failNext("appendMessage")
+        model.send("first prompt")
+        try await waitUntil("reply pending in memory"){
+            !model.isStreaming && model.current?.messages.last?.content=="retained answer"
+        }
+        let inMemory=try #require(model.current)
+        let pending=try #require(inMemory.messages.last)
+        let stored=try await fx.store.load(id:inMemory.id)
+        let newer=try await fx.store.appendUserMessage(to:stored,content:"other parent")
+        let changed=try await fx.store.appendMessage(pending,to:newer)
+        #expect(changed.messages.last?.position != pending.position)
+        await model.openSession(id:inMemory.id)
+        let preview=try #require(try await model.prepareRetainedReply())
+        #expect(!preview.parentMatches && preview.id==pending.id && model.hasRetainedReply)
+        model.draftPrompt="must remain unsent"
+        model.sendDraft()
+        try await waitUntil("wrong-parent duplicate cannot clear pending"){
+            !model.isStreaming && model.errorNotice?.title=="Retained reply needs review"
+        }
+        #expect(fx.stub.requestCount==1 && model.draftPrompt=="must remain unsent")
+        #expect(model.retainedReplyIsCurrent(preview))
+    }
+
+    @Test func retainedReplyWithChangedSavedParentNeverAttachesOrDispatchesUntilExplicitDetach() async throws {
+        let fx=OrchestrationFixture(responses:[
+            ScriptedResponse(body:SSE.complete(["retained answer"])),
+            ScriptedResponse(body:SSE.complete(["fresh answer"])),
+        ], persistWorkspace:true)
+        defer{fx.cleanup()}
+        let model=fx.viewModel
+        let existing=try #require(model.artifacts.create(title:"Existing fixture document",body:"Preserve exact bytes: 한국어"))
+
+        await fx.gatedStore.failNext("appendMessage")
+        model.send("first prompt")
+        try await waitUntil("reply pending in memory"){
+            !model.isStreaming && model.current?.messages.last?.content=="retained answer"
+        }
+        let id=try #require(model.current?.id)
+        let old=try await fx.store.load(id:id)
+        _=try await fx.store.appendUserMessage(to:old,content:"new external prompt")
+        await model.openSession(id:id)
+        #expect(transcript(model)==["user:first prompt:complete","user:new external prompt:complete"])
+        #expect(model.errorNotice?.action == .reviewPendingReply)
+        let preview=try #require(try await model.prepareRetainedReply())
+        #expect(!preview.parentMatches && preview.text=="retained answer" && model.retainedReplyIsCurrent(preview))
+        try model.saveRetainedReplyAsArtifact(preview)
+        let artifact=try #require(model.artifacts.selected)
+        let durable=try model.artifacts.currentItemsForEvidence([existing,artifact.id])
+        #expect(durable.count==2 && durable.first(where:{$0.id==artifact.id})?.body=="retained answer")
+        #expect(durable.first(where:{$0.id==existing})?.body=="Preserve exact bytes: 한국어")
+        #expect(model.hasRetainedReply && model.retainedReplyIsCurrent(preview) && fx.stub.requestCount==1)
+        if ProcessInfo.processInfo.environment["CHIPMUNK_CODING_NAV_LAYOUT"]=="1" {
+            try await Self.captureRetainedReply(model:model,preview:preview)
+        }
+        model.draftPrompt="fresh prompt"
+        model.sendDraft()
+        try await waitUntil("stale retained reply blocks dispatch"){
+            !model.isStreaming && model.errorNotice?.title=="Retained reply needs review"
+        }
+        #expect(fx.stub.requestCount==1 && model.draftPrompt=="fresh prompt")
+        let unchanged=try await fx.store.load(id:id)
+        #expect(storedTranscript(unchanged)==["user:first prompt:complete","user:new external prompt:complete"])
+        try await model.detachRetainedReply(preview)
+        #expect(!model.retainedReplyIsCurrent(preview) && !model.hasRetainedReply)
+        model.sendDraft()
+        try await waitUntil("explicitly detached reply permits fresh request"){
+            !model.isStreaming && model.current?.messages.last?.content=="fresh answer"
+        }
+        let requests=try decodedRequests(fx.stub)
+        #expect(requests.count==2)
+        #expect(requestLines(requests[1])==["user:first prompt","user:new external prompt","user:fresh prompt"])
+        #expect(storedTranscript(try await fx.store.load(id:id))==[
+            "user:first prompt:complete","user:new external prompt:complete","user:fresh prompt:complete",
+            "assistant:fresh answer:complete"])
+    }
+
     /// A reply whose stream-save failed is kept pending in memory. Stopping
     /// while the next setup is persisting it *before* the store write must
     /// cancel that write; the newer action persists the pending reply once,
@@ -2058,6 +2177,110 @@ struct ChatViewModelOrchestrationTests {
             "assistant:answer A:complete",
         ])
         #expect(fx.stub.requestCount == 1)
+    }
+
+    @Test func linkedNewChatReceiptKeepsExactCreatedIDDuringCompetingRefresh() async throws {
+        let fx = OrchestrationFixture(responses: [])
+        defer { fx.cleanup() }
+        let a = try await fx.store.create(title: "A", model: "stub-model")
+        let b = try await fx.store.create(title: "B", model: "stub-model")
+        let model = fx.viewModel
+        await model.openSession(id: a.id)
+        let host = model.workspaceHost
+        let peer = DeviceLinkPeer(id: UUID(), name: "Fixture", access: .control,
+                                  expires: Date().addingTimeInterval(100), lastSeen: Date())
+        let command = SyncCommand(action: .newChat)
+        let request = SyncRequest(operation: .perform, command: command)
+        let bytes = try SyncCodec.encode(request)
+        await fx.gatedStore.pauseBeforeNext("listSessions")
+        let create = Task { try await host.handle(bytes, from: peer, in: model, authorized: { true }) }
+        try await waitUntilAsync("linked create pauses during refresh") {
+            await fx.gatedStore.pausedOperation == "listSessions"
+        }
+        let created = try #require(model.current?.id)
+        #expect(created != a.id && created != b.id)
+        await model.openSession(id: b.id)
+        await fx.gatedStore.releasePause()
+        let reply = try SyncCodec.response(try await create.value, for: request)
+        let receipt = try #require(reply.receipt)
+        #expect(receipt.problem == nil)
+        #expect(receipt.target == SyncRef(area: .chats, id: created))
+        #expect(model.current?.id == b.id)
+        #expect(try await fx.store.listSessions().count == 3)
+        #expect(try host.ledger.receipt(command.id, device: peer.id) == receipt)
+    }
+
+    @Test func overtakenLinkedNewChatNeverAcknowledgesAnExistingChat() async throws {
+        let fx = OrchestrationFixture(responses: [])
+        defer { fx.cleanup() }
+        let a = try await fx.store.create(title: "A", model: "stub-model")
+        let b = try await fx.store.create(title: "B", model: "stub-model")
+        let model = fx.viewModel
+        await model.openSession(id: a.id)
+        let host = model.workspaceHost
+        let peer = DeviceLinkPeer(id: UUID(), name: "Fixture", access: .control,
+                                  expires: Date().addingTimeInterval(100), lastSeen: Date())
+        let command = SyncCommand(action: .newChat)
+        let request = SyncRequest(operation: .perform, command: command)
+        let bytes = try SyncCodec.encode(request)
+        await fx.gatedStore.pauseAfterNext("create")
+        let create = Task { try await host.handle(bytes, from: peer, in: model, authorized: { true }) }
+        try await waitUntilAsync("linked create pauses before publication") {
+            await fx.gatedStore.pausedOperation == "create"
+        }
+        await model.openSession(id: b.id)
+        await fx.gatedStore.releasePause()
+        let reply = try SyncCodec.response(try await create.value, for: request)
+        let receipt = try #require(reply.receipt)
+        #expect(receipt.problem == .stale && receipt.target == nil)
+        #expect(model.current?.id == b.id)
+        #expect(Set(try await fx.store.listSessions().map(\.id)) == Set([a.id, b.id]))
+    }
+
+    @Test func linkedNewChatRevocationAndRemovedProjectRejectBeforePublication() async throws {
+        let fx = OrchestrationFixture(responses: [])
+        defer { fx.cleanup() }
+        let a = try await fx.store.create(title: "A", model: "stub-model")
+        let model = fx.viewModel
+        await model.openSession(id: a.id)
+        let host = model.workspaceHost
+        let peer = DeviceLinkPeer(id: UUID(), name: "Fixture", access: .control,
+                                  expires: Date().addingTimeInterval(100), lastSeen: Date())
+        var authorized = true
+        let revoked = SyncCommand(action: .newChat)
+        let revokedRequest = SyncRequest(operation: .perform, command: revoked)
+        let revokedBytes = try SyncCodec.encode(revokedRequest)
+        await fx.gatedStore.pauseAfterNext("create")
+        let revoke = Task { try await host.handle(revokedBytes, from: peer, in: model, authorized: { authorized }) }
+        try await waitUntilAsync("linked create pauses before revocation") {
+            await fx.gatedStore.pausedOperation == "create"
+        }
+        authorized = false
+        await fx.gatedStore.releasePause()
+        await #expect(throws: DeviceLinkError.denied) { try await revoke.value }
+        let rejected = try host.ledger.receipt(revoked.id, device: peer.id)
+        #expect(rejected.problem == .denied && rejected.target == nil)
+        #expect(model.current?.id == a.id)
+        #expect(try await fx.store.listSessions().map(\.id) == [a.id])
+
+        authorized = true
+        let projectID = model.projects.create("Fixture project")
+        let project = try #require(projectID)
+        let stale = SyncCommand(action: .newChat, projectID: project.uuidString)
+        let staleRequest = SyncRequest(operation: .perform, command: stale)
+        let staleBytes = try SyncCodec.encode(staleRequest)
+        await fx.gatedStore.pauseAfterNext("create")
+        let remove = Task { try await host.handle(staleBytes, from: peer, in: model, authorized: { authorized }) }
+        try await waitUntilAsync("linked create pauses before project removal") {
+            await fx.gatedStore.pausedOperation == "create"
+        }
+        model.projects.remove(project)
+        await fx.gatedStore.releasePause()
+        let reply = try SyncCodec.response(try await remove.value, for: staleRequest)
+        let receipt = try #require(reply.receipt)
+        #expect(receipt.problem == .stale && receipt.target == nil)
+        #expect(model.current?.id == a.id)
+        #expect(try await fx.store.listSessions().map(\.id) == [a.id])
     }
 
     /// Rename's post-write reload returning after the user has opened another
@@ -2735,6 +2958,94 @@ struct ChatViewModelOrchestrationTests {
     /// abrupt exit before the final save: a fresh view model recovers the
     /// partial text as an interrupted assistant message with Retry available,
     /// and retrying generates and saves a new complete reply.
+    @Test func checkpointParentConflictBeforeDispatchNeverSendsOrAppendsFailedReply() async throws {
+        let fx = OrchestrationFixture(responses: [ScriptedResponse(body: SSE.complete(["must not dispatch"]))])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        await fx.gatedStore.pauseBeforeNext("beginStreamingDraft")
+        #expect(vm.send("Original persisted prompt"))
+        try await waitUntilAsync("checkpoint starts after saving original user") {
+            await fx.gatedStore.pausedOperation == "beginStreamingDraft"
+        }
+        let original = try #require(vm.current)
+        #expect(original.messages.map(\.content) == ["Original persisted prompt"])
+        let advanced = try await fx.store.appendUserMessage(to: original, content: "Newer saved prompt")
+        await fx.gatedStore.releasePause()
+        try await waitUntil("stale parent blocked and exact session reconciled") {
+            !vm.isStreaming && vm.current?.nextEvent == advanced.nextEvent
+        }
+        #expect(fx.stub.requestCount == 0)
+        #expect(vm.current?.messages.map(\.role) == [.user, .user])
+        #expect(vm.current?.messages.map(\.content) == ["Original persisted prompt", "Newer saved prompt"])
+        #expect(vm.errorNotice?.title == "Conversation changed")
+        #expect(vm.statusMessage == "No model request was sent.")
+        let saved = try await fx.store.load(id: original.id)
+        #expect(saved.messages.map(\.id) == advanced.messages.map(\.id))
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: fx.directory.appendingPathComponent(".streaming-drafts").path)) ?? []
+        #expect(names.isEmpty)
+    }
+
+    @Test func actualReportedUsageIsCheckpointedEvenWithoutAnotherTextDelta() async throws {
+        let usage = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":4,\"total_tokens\":11}}\n\n"
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: SSE.stalledPartial("usage before completion") + usage, stall: true)
+        ])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        #expect(vm.send("Synthetic reported-count checkpoint"))
+        let journal = fx.directory.appendingPathComponent(".streaming-drafts")
+        try await waitUntil("receipt framed without another delta") {
+            guard vm.isStreaming, vm.draftReply == "usage before completion",
+                  let names = try? FileManager.default.contentsOfDirectory(atPath: journal.path),
+                  let name = names.first(where: { $0.hasSuffix(".streaming") }),
+                  let data = try? Data(contentsOf: journal.appendingPathComponent(name)),
+                  let parsed = try? StreamingDraftFrames.decode(data) else { return false }
+            return parsed.content == "usage before completion" && parsed.receipt?.inputTokens == 7 && parsed.receipt?.outputTokens == 4
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: journal.path)
+        let name = try #require(names.first(where: { $0.hasSuffix(".streaming") }))
+        let parsed = try StreamingDraftFrames.decode(Data(contentsOf: journal.appendingPathComponent(name)))
+        #expect(parsed.cursor.nextOrdinal == 3) // header, text delta, usage-only receipt
+        #expect(parsed.cursor.utf8Count == "usage before completion".utf8.count)
+        vm.stop()
+        try await waitUntil("reported-count partial saved") { !vm.isStreaming }
+        #expect(vm.current?.messages.last?.state == .interrupted)
+        #expect(vm.current?.messages.last?.receipt?.inputTokens == 7)
+        #expect(vm.current?.messages.last?.receipt?.outputTokens == 4)
+        #expect(fx.stub.requestCount == 1)
+    }
+
+    @Test func multipleLiveDeltasUseActualAppendOnlyJournalBeforeStop() async throws {
+        let tokens = ["first ", "한글 ", "🐿️ ", "last"]
+        let fx = OrchestrationFixture(responses: [
+            ScriptedResponse(body: tokens.map { SSE.stalledPartial($0) }.joined(), stall: true)
+        ])
+        defer { fx.cleanup() }
+        let vm = fx.viewModel
+        #expect(vm.send("Synthetic append-only checkpoint"))
+        try await waitUntil("all four checkpointed deltas") {
+            vm.isStreaming && vm.draftReply == tokens.joined()
+        }
+        let directory = fx.directory.appendingPathComponent(".streaming-drafts")
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            .filter { $0.hasSuffix(".streaming") }
+        let name = try #require(names.first)
+        #expect(names.count == 1)
+        let parsed = try StreamingDraftFrames.decode(Data(contentsOf: directory.appendingPathComponent(name)))
+        #expect(parsed.cursor.nextOrdinal == 5) // one header and exactly four delta frames
+        #expect(parsed.cursor.utf8Count == tokens.joined().utf8.count)
+        #expect(parsed.content == tokens.joined())
+        #expect(parsed.header.anchor.parentUserID == vm.current?.messages.last?.id)
+        #expect(parsed.receipt?.model == "stub-model")
+        vm.stop()
+        try await waitUntil("stopped append-only checkpoint persisted") { !vm.isStreaming }
+        #expect(vm.current?.messages.last?.state == .interrupted)
+        #expect(vm.current?.messages.last?.content == tokens.joined())
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(remaining.filter { $0.hasSuffix(".streaming") }.isEmpty)
+        #expect(fx.stub.requestCount == 1)
+    }
+
     @Test func abruptExitMidStreamRecoversPartialReplyAndAllowsRetry() async throws {
         let partial = "partial from interrupted stream"
         let fx = OrchestrationFixture(responses: [
@@ -2751,7 +3062,7 @@ struct ChatViewModelOrchestrationTests {
         }
         let draftsDir = fx.directory.appendingPathComponent(".streaming-drafts", isDirectory: true)
         let journalNames = (try? FileManager.default.contentsOfDirectory(atPath: draftsDir.path)) ?? []
-        #expect(journalNames.filter { $0.hasSuffix(".json") }.count == 1)
+        #expect(journalNames.filter { $0.hasSuffix(".streaming") }.count == 1)
 
         // Fresh store/view model simulates relaunching after the app exited
         // while the stream was still in flight (no stop()/save ran first).
@@ -2763,7 +3074,7 @@ struct ChatViewModelOrchestrationTests {
         #expect(relaunched.current?.messages.map(\.state) == [.complete, .interrupted])
         #expect(relaunched.canRetryLastReply)
         let remainingJournals = (try? FileManager.default.contentsOfDirectory(atPath: draftsDir.path)) ?? []
-        #expect(remainingJournals.filter { $0.hasSuffix(".json") }.isEmpty)
+        #expect(remainingJournals.filter { $0.hasSuffix(".streaming") }.isEmpty)
 
         relaunched.retryLastReply()
         try await waitUntil("retry completes after recovery") {
@@ -2797,7 +3108,7 @@ struct ChatViewModelOrchestrationTests {
         let draftsDir = fx.directory.appendingPathComponent(".streaming-drafts", isDirectory: true)
         func journalCount() -> Int {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: draftsDir.path)) ?? []
-            return names.filter { $0.hasSuffix(".json") }.count
+            return names.filter { $0.hasSuffix(".streaming") }.count
         }
 
         #expect(viewModel.send("question one"))

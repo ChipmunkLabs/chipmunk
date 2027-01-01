@@ -1,0 +1,210 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		9C2D12920000000000000001 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9C2D129A0000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9C2D12990000000000000001;
+			remoteInfo = ChipmunkPhone;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		9C2D12930000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		9C2D12930000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
+		9C2D12930000000000000001 /* ChipmunkPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChipmunkPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9C2D12930000000000000002 /* ChipmunkPhoneTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ChipmunkPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		9C2D12940000000000000001 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		9C2D12940000000000000002 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		9C2D12940000000000000003 /* DeviceLink */ = {isa = PBXFileSystemSynchronizedRootGroup; path = ../Sources/ChipmunkApp/DeviceLink; sourceTree = "<group>"; };
+		9C2D12940000000000000004 /* WorkspaceSync */ = {isa = PBXFileSystemSynchronizedRootGroup; path = ../Sources/ChipmunkApp/WorkspaceSync; sourceTree = "<group>"; };
+		9C2D12940000000000000005 /* CompanionViews */ = {isa = PBXFileSystemSynchronizedRootGroup; path = ../Sources/ChipmunkApp/CompanionViews; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		9C2D12950000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		9C2D12950000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		9C2D12960000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				9C2D12940000000000000001 /* App */,
+				9C2D12940000000000000005 /* CompanionViews */,
+				9C2D12940000000000000004 /* WorkspaceSync */,
+				9C2D12940000000000000003 /* DeviceLink */,
+				9C2D12940000000000000002 /* Tests */,
+				9C2D12930000000000000004 /* App.xcconfig */,
+				9C2D12930000000000000005 /* Project.xcconfig */,
+				9C2D12960000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		9C2D12960000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9C2D12930000000000000001 /* ChipmunkPhone.app */,
+				9C2D12930000000000000002 /* ChipmunkPhoneTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9C2D12990000000000000001 /* ChipmunkPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9C2D129F0000000000000001;
+			buildPhases = (
+				9C2D12970000000000000001 /* Sources */,
+				9C2D12950000000000000001 /* Frameworks */,
+				9C2D12980000000000000001 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				9C2D12940000000000000001 /* App */,
+				9C2D12940000000000000003 /* DeviceLink */,
+				9C2D12940000000000000004 /* WorkspaceSync */,
+				9C2D12940000000000000005 /* CompanionViews */,
+			);
+			name = ChipmunkPhone;
+			productName = ChipmunkPhone;
+			productReference = 9C2D12930000000000000001 /* ChipmunkPhone.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9C2D12990000000000000002 /* ChipmunkPhoneTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9C2D129F0000000000000002;
+			buildPhases = (
+				9C2D12970000000000000002 /* Sources */,
+				9C2D12950000000000000002 /* Frameworks */,
+				9C2D12980000000000000002 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (9C2D129B0000000000000001,);
+			fileSystemSynchronizedGroups = (9C2D12940000000000000002 /* Tests */,);
+			name = ChipmunkPhoneTests;
+			productName = ChipmunkPhoneTests;
+			productReference = 9C2D12930000000000000002 /* ChipmunkPhoneTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		9C2D129A0000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					9C2D12990000000000000001 = {CreatedOnToolsVersion = 27.3; ProvisioningStyle = Manual; };
+					9C2D12990000000000000002 = {CreatedOnToolsVersion = 27.3; TestTargetID = 9C2D12990000000000000001; };
+				};
+			};
+			buildConfigurationList = 9C2D129F0000000000000003;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = 9C2D12960000000000000001;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 9C2D12960000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9C2D12990000000000000001 /* ChipmunkPhone */,
+				9C2D12990000000000000002 /* ChipmunkPhoneTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		9C2D12980000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		9C2D12980000000000000002 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		9C2D12970000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		9C2D12970000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9C2D129B0000000000000001 = {isa = PBXTargetDependency; target = 9C2D12990000000000000001 /* ChipmunkPhone */; targetProxy = 9C2D12920000000000000001; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		9C2D129E0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9C2D12930000000000000004;
+			buildSettings = {};
+			name = Debug;
+		};
+		9C2D129E0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9C2D12930000000000000004;
+			buildSettings = {};
+			name = Release;
+		};
+		9C2D129E0000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.chipmunk.phone.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ChipmunkPhone.app/ChipmunkPhone";
+			};
+			name = Debug;
+		};
+		9C2D129E0000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.chipmunk.phone.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ChipmunkPhone.app/ChipmunkPhone";
+			};
+			name = Release;
+		};
+		9C2D129E0000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9C2D12930000000000000005;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		9C2D129E0000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9C2D12930000000000000005;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9C2D129F0000000000000001 = {isa = XCConfigurationList; buildConfigurations = (9C2D129E0000000000000001, 9C2D129E0000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		9C2D129F0000000000000002 = {isa = XCConfigurationList; buildConfigurations = (9C2D129E0000000000000003, 9C2D129E0000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		9C2D129F0000000000000003 = {isa = XCConfigurationList; buildConfigurations = (9C2D129E0000000000000005, 9C2D129E0000000000000006,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 9C2D129A0000000000000001 /* Project object */;
+}

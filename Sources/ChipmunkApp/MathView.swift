@@ -13,10 +13,11 @@ struct MathView: View {
     /// Display style: display math centers and wraps long equations;
     /// inline math stays at text/script style and flows with prose.
     let display: Bool
+    @AppStorage(WorkspaceReadingSize.key) private var reading = WorkspaceReadingSize.standard
 
     var body: some View {
         if MathTypesetting.canRender(source) {
-            SwiftMathLabel(source: source, display: display)
+            SwiftMathLabel(source: source, display: display, scale: reading.scale)
         } else if display {
             Text(source)
         } else {
@@ -96,12 +97,13 @@ enum MathLatexCopy {
 private struct SwiftMathLabel: NSViewRepresentable {
     let source: String
     let display: Bool
+    let scale: CGFloat
 
     func makeNSView(context: Context) -> SelectableMathView {
         _ = MathTypesetting.configureLayout
         let view = SelectableMathView()
         view.labelMode = display ? .display : .text
-        view.font = MathTypesetting.font(size: MathTypesetting.bodyFontSize)
+        view.font = MathTypesetting.font(size: MathTypesetting.bodyFontSize * scale)
         view.setContentHuggingPriority(.required, for: .vertical)
         view.setContentCompressionResistancePriority(.required, for: .vertical)
         view.refreshAppearance()
@@ -117,7 +119,7 @@ private struct SwiftMathLabel: NSViewRepresentable {
         if view.labelMode != mode {
             view.labelMode = mode
         }
-        let fontSize = MathTypesetting.bodyFontSize
+        let fontSize = MathTypesetting.bodyFontSize * scale
         if view.font?.fontSize != fontSize {
             view.font = MathTypesetting.font(size: fontSize)
         }
