@@ -14,10 +14,10 @@
   <a href="#模型选择">模型</a> ·
   <a href="docs/User-guide.md">用户指南</a> ·
   <a href="#项目状态">项目状态</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="CONTRIBUTING.zh-CN.md">参与贡献</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> | <a href="README.ko.md">한국어</a> | <strong>简体中文</strong></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <strong>简体中文</strong> · <a href="docs/i18n/zh-TW/README.md">繁體中文</a> · <a href="docs/i18n/es/README.md">Español</a> · <a href="docs/i18n/fr/README.md">Français</a> · <a href="docs/i18n/de/README.md">Deutsch</a> · <a href="docs/i18n/hi/README.md">हिन्दी</a> · <a href="docs/i18n/ar/README.md">العربية</a> · <a href="docs/i18n/bn/README.md">বাংলা</a> · <a href="docs/i18n/pt-BR/README.md">Português (Brasil)</a> · <a href="docs/i18n/id/README.md">Bahasa Indonesia</a> · <a href="docs/i18n/ur/README.md">اردو</a> · <a href="docs/i18n/ru/README.md">Русский</a> · <a href="docs/i18n/ja/README.md">日本語</a> · <a href="docs/i18n/pcm/README.md">Nigerian Pidgin</a> · <a href="docs/i18n/ar-EG/README.md">العربية (مصر)</a> · <a href="docs/i18n/README.md">全部语言</a></p>
 
 Chipmunk 将日常聊天、个人助理、文档和先确认后执行（approval-first）的编码流程融入同一款原生应用。
 你可以使用 Mac 上的本地模型，把工作集中在本地有序整理；主机可用时，也可以通过已配对的设备接着使用。
@@ -406,3 +406,5 @@ Chipmunk 中借助 Claude Code 完成的贡献，使用的是我在本地托管�
 ## 许可证
 
 [MIT](LICENSE)
+
+<sub>译自英文源提交 <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a> 并已同步；如有出入，以英文文档为准。</sub>

@@ -14,10 +14,10 @@
   <a href="#모델-선택">모델</a> ·
   <a href="docs/User-guide.md">사용자 가이드</a> ·
   <a href="#프로젝트-현황">프로젝트 현황</a> ·
-  <a href="CONTRIBUTING.md">기여 방법</a>
+  <a href="CONTRIBUTING.ko.md">기여 방법</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> | <strong>한국어</strong> | <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/i18n/zh-TW/README.md">繁體中文</a> · <a href="docs/i18n/es/README.md">Español</a> · <a href="docs/i18n/fr/README.md">Français</a> · <a href="docs/i18n/de/README.md">Deutsch</a> · <a href="docs/i18n/hi/README.md">हिन्दी</a> · <a href="docs/i18n/ar/README.md">العربية</a> · <a href="docs/i18n/bn/README.md">বাংলা</a> · <a href="docs/i18n/pt-BR/README.md">Português (Brasil)</a> · <a href="docs/i18n/id/README.md">Bahasa Indonesia</a> · <a href="docs/i18n/ur/README.md">اردو</a> · <a href="docs/i18n/ru/README.md">Русский</a> · <a href="docs/i18n/ja/README.md">日本語</a> · <a href="docs/i18n/pcm/README.md">Nigerian Pidgin</a> · <a href="docs/i18n/ar-EG/README.md">العربية (مصر)</a> · <a href="docs/i18n/README.md">전체 언어</a></p>
 
 Chipmunk는 일상적인 대화부터 개인 비서, 문서 작업, 사용자의 승인을 먼저 받는 코딩까지 하나의 네이티브 앱에서 이용할 수 있게 해 줍니다. Mac에서 원하는 모델을 사용하고 작업 내용을 로컬에 정리하세요. 호스트 Mac을 사용할 수 있다면 페어링한 기기에서 이어서 작업할 수도 있습니다. 어시스턴트가 어떤 파일과 계정에 접근하고 어떤 작업을 수행할 수 있을지도 직접 결정할 수 있습니다.
 
@@ -282,3 +282,5 @@ Chipmunk에서 Claude Code를 활용한 기여는 제가 로컬에서 호스팅�
 ## 라이선스
 
 [MIT](LICENSE)
+
+<sub>영문 원본 커밋 <a href="https://github.com/ChipmunkLabs/chipmunk/commit/5d27b54">5d27b54</a>에서 번역·동기화하였으며, 불일치 시 영문 문서가 기준입니다.</sub>
