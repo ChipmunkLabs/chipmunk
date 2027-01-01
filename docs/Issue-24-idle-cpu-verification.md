@@ -104,15 +104,44 @@ Observed interactivity (posted event → observed state change):
   change, so the changes above are attributable to the posted events rather
   than to background activity.
 
+### Independent rerun (Donghui's smoke test, 2027-01-01)
+
+A fresh disposable instance, driven by a real pointer:
+
+- Help > Chipmunk Help opened a separate window; selecting the main Chipmunk
+  window in the Window menu and using File > Close removed the main window
+  from the Window menu while Help remained — the close path and the scene
+  independence working together.
+- Workspace > Chip then reopened the main window with the Temporary label and
+  the Chip panel selected. That is the `showWorkspace` → `openWindow(id:)`
+  fallback plus the pending/`resumeNavigation` flow verified end-to-end with
+  real input.
+- Normal Quit terminated the test process.
+
+### Distinctions kept in the record
+
+- The chip status-item popover itself was never directly tested: neither the
+  smoke test's control interface nor the synthetic mouse harness exposed it.
+  Its "Open Chipmunk" routing is code-verified only — `go(_:)` calls the same
+  `commands.showWorkspace(...)` the Workspace menu button calls, because
+  `navigationOverride` is declared but never assigned anywhere in `Sources/`.
+- Dock reopening (Dock click, `open -a`, the reopen Apple event) is a separate
+  unresolved bug, tracked as [issue #42](https://github.com/ChipmunkLabs/chipmunk/issues/42).
+  It is distinct from the synthetic-harness limitation below: no
+  `NSApplicationDelegate`/`applicationShouldHandleReopen` exists in `Sources/`,
+  so the id-tagged `WindowGroup` has no reopen target at all.
+
 Limitation, reported rather than claimed as a pass: the test driver stayed
 untrusted for accessibility (`AXIsProcessTrusted()=false`; the prompt was
 raised once and not granted during the session), synthetic mouse events never
 hit-tested against the app, and the user's actively used apps took key-window
 status within about a second, so some key commands landed on some attempts and
-not others. Reopen through the dock icon, the reopen Apple event, `open -a`,
-reactivation and a Workspace menu command did not recreate instance 94144's
-window. These gaps are accessibility-delivery limits of the synthetic harness,
-not observed app misbehavior: with a real pointer the same controls respond.
+not others. In the synthetic runs, reopen through the dock icon, the reopen
+Apple event, `open -a`, reactivation and a Workspace menu command did not
+recreate instance 94144's window — the menu path later proved working under
+real input (above), while the dock path remains bug #42. The mouse-delivery
+gaps are accessibility limits of the synthetic harness, not observed app
+misbehavior: with a real pointer the same controls respond.
 
 This follow-up changes nothing about the original evidence above, which stays
 the indirect half of the story: idle CPU of ≈0% of a core, main-thread stacks
