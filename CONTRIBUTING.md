@@ -1,5 +1,7 @@
 # Contributing to Chipmunk
 
+<p align="center"><strong>English</strong> · <a href="CONTRIBUTING.ko.md">한국어</a> · <a href="CONTRIBUTING.zh-CN.md">简体中文</a> · <a href="docs/i18n/zh-TW/CONTRIBUTING.md">繁體中文</a> · <a href="docs/i18n/es/CONTRIBUTING.md">Español</a> · <a href="docs/i18n/fr/CONTRIBUTING.md">Français</a> · <a href="docs/i18n/de/CONTRIBUTING.md">Deutsch</a> · <a href="docs/i18n/hi/CONTRIBUTING.md">हिन्दी</a> · <a href="docs/i18n/ar/CONTRIBUTING.md">العربية</a> · <a href="docs/i18n/bn/CONTRIBUTING.md">বাংলা</a> · <a href="docs/i18n/pt-BR/CONTRIBUTING.md">Português (Brasil)</a> · <a href="docs/i18n/id/CONTRIBUTING.md">Bahasa Indonesia</a> · <a href="docs/i18n/ur/CONTRIBUTING.md">اردو</a> · <a href="docs/i18n/ru/CONTRIBUTING.md">Русский</a> · <a href="docs/i18n/ja/CONTRIBUTING.md">日本語</a> · <a href="docs/i18n/pcm/CONTRIBUTING.md">Nigerian Pidgin</a> · <a href="docs/i18n/ar-EG/CONTRIBUTING.md">العربية (مصر)</a> · <a href="docs/i18n/README.md">All languages</a></p>
+
 Thanks for your interest in Chipmunk — a local-first AI workspace for macOS,
 with an iPhone companion in development. This guide explains how to set up a
 local build, run the project's checks, and take a change from an idea to a

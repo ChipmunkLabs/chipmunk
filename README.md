@@ -17,7 +17,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-<p align="center"><strong>English</strong> | <a href="README.ko.md">한국어</a> | <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="docs/i18n/zh-TW/README.md">繁體中文</a> · <a href="docs/i18n/es/README.md">Español</a> · <a href="docs/i18n/fr/README.md">Français</a> · <a href="docs/i18n/de/README.md">Deutsch</a> · <a href="docs/i18n/hi/README.md">हिन्दी</a> · <a href="docs/i18n/ar/README.md">العربية</a> · <a href="docs/i18n/bn/README.md">বাংলা</a> · <a href="docs/i18n/pt-BR/README.md">Português (Brasil)</a> · <a href="docs/i18n/id/README.md">Bahasa Indonesia</a> · <a href="docs/i18n/ur/README.md">اردو</a> · <a href="docs/i18n/ru/README.md">Русский</a> · <a href="docs/i18n/ja/README.md">日本語</a> · <a href="docs/i18n/pcm/README.md">Nigerian Pidgin</a> · <a href="docs/i18n/ar-EG/README.md">العربية (مصر)</a> · <a href="docs/i18n/README.md">All languages</a></p>
 
 Chipmunk brings everyday conversations, personal assistants, documents and
 approval-first coding together in one native app. Use a model on your Mac,
