@@ -7,6 +7,7 @@ struct DesktopPetTests {
     @Test func plushPosesHaveDistinctSpritesWithTransparentMarginsAndFullBody() throws {
         var silhouettes = Set<Data>()
         #expect(PetStatus.allCases.count == 12)
+        #expect(DesktopChipSprite.hasRedesignedPlushArtwork)
         for status in PetStatus.allCases {
             for frame in 0..<8 {
                 let sprite = DesktopChipSprite(status, frame: frame)

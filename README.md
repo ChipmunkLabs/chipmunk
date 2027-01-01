@@ -13,7 +13,8 @@
   <a href="#workspace">Features</a> ·
   <a href="#model-choices">Models</a> ·
   <a href="docs/User-guide.md">User guide</a> ·
-  <a href="#project-status">Project status</a>
+  <a href="#project-status">Project status</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center"><strong>English</strong> | <a href="README.ko.md">한국어</a> | <a href="README.zh-CN.md">简体中文</a></p>
@@ -24,11 +25,11 @@ keep your work organized locally, and continue through a paired device when
 your host is available. You choose which files, accounts and operations the
 assistant can access.
 
-> **Development status:** The macOS 1.0.0 (100) build is a local review
-> candidate for trusted-project, owner-operated evaluation, not a publicly
-> distributed or customer-qualified release. The iPhone companion has
-> simulator and unsigned-build verification; installation and real-device
-> pairing still require qualification.
+> **Development status:** macOS 1.0.0 (100) is available as the New Year
+> Preview on GitHub for trusted-project, owner-operated evaluation. It is
+> not a customer-qualified or notarized production release. The iPhone
+> companion has simulator and unsigned-build verification; installation and
+> real-device pairing still require qualification.
 
 ## Quick start
 
@@ -88,13 +89,13 @@ a disposable copy. It never writes the original project or falls back to
 an ordinary trusted check. Other project runs retain normal Mac permissions.
 
 For installation, rollback and supported systems, read the
-[Mac release guide](docs/Mac-release.md). There is no public installer or
-notarized distribution in this development pass.
+[Mac release guide](docs/Mac-release.md). The public preview is provided
+as a ZIP with a matching checksum, not a notarized installer.
 
 ### Installing a GitHub release
 
-When a release is published, download its ZIP and matching SHA-256 checksum
-from the [official GitHub Releases page](https://github.com/ChipmunkLabs/chipmunk/releases).
+Download the current preview's ZIP and matching SHA-256 checksum from the
+[official GitHub Releases page](https://github.com/ChipmunkLabs/chipmunk/releases).
 The tested Mac package is Apple silicon (arm64); macOS 13.0 is its deployment
 target, not a guarantee that every feature works on that OS.
 Apple Intelligence requires an eligible Mac on macOS 26 or later.

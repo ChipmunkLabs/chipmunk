@@ -13,7 +13,8 @@
   <a href="#工作区">功能介绍</a> ·
   <a href="#模型选择">模型</a> ·
   <a href="docs/User-guide.md">用户指南</a> ·
-  <a href="#项目状态">项目状态</a>
+  <a href="#项目状态">项目状态</a> ·
+  <a href="CONTRIBUTING.md">参与贡献</a>
 </p>
 
 <p align="center"><a href="README.md">English</a> | <a href="README.ko.md">한국어</a> | <strong>简体中文</strong></p>
@@ -22,9 +23,9 @@ Chipmunk 将日常聊天、个人助理、文档和先确认后执行（approval
 你可以使用 Mac 上的本地模型，把工作集中在本地有序整理；主机可用时，也可以通过已配对的设备接着使用。
 助手能访问哪些文件、账户，能执行哪些操作，都由你来决定。
 
-> **开发状态：** macOS 1.0.0 (100) 构建是供用户在可信项目中自行操作和评估的本地候选版本，
-> 不是公开分发或已通过客户使用验证的发行版。iPhone 配套应用已经过模拟器和未签名构建验证，
-> 真机安装及配对仍有待验证。
+> **开发状态：** macOS 1.0.0 (100) 已在 GitHub 发布新年预览版（New Year Preview），
+> 供用户在可信项目中自行体验和评估，并非已经通过客户使用验证或 Apple 公证的正式发行版。
+> iPhone 配套应用已经过模拟器和未签名构建验证，真机安装及配对仍有待验证。
 
 ## 快速开始
 
@@ -78,12 +79,12 @@ open -n .build/out/v1/Chipmunk.app --args --temporary-library
 其他项目运行仍保留正常的 Mac 账户权限。
 
 有关安装、版本回退和支持的系统，请参阅[Mac 发布指南](docs/Mac-release.md)。
-当前开发阶段没有公开安装器或经过 Apple 公证（notarized）的发行版。
+公开预览版以 ZIP 压缩包和相应校验和的形式提供，不是经过 Apple 公证的安装器。
 
 ### 安装 GitHub 发行版
 
-发行版发布后，请从[官方 GitHub Releases 页面](https://github.com/ChipmunkLabs/chipmunk/releases)
-下载 ZIP 压缩包及对应的 SHA-256 校验和文件。
+请从[官方 GitHub Releases 页面](https://github.com/ChipmunkLabs/chipmunk/releases)
+下载当前预览版的 ZIP 压缩包及对应的 SHA-256 校验和文件。
 经过测试的 Mac 应用包适用于 Apple 芯片（arm64）；macOS 13.0 是部署目标，并不代表所有功能都能在该版本系统上运行。
 Apple Intelligence 需要搭载 macOS 26 或更高版本且符合条件的 Mac。
 建议优先选择经过 **Developer ID 签名和 Apple 公证** 的发行版。
