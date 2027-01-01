@@ -5,8 +5,9 @@ with an iPhone companion in development. This guide explains how to set up a
 local build, run the project's checks, and take a change from an idea to a
 merged pull request.
 
-Chipmunk is independently developed and currently qualified as a local Mac
-candidate. New contributors should expect a codebase in active evolution and
+Chipmunk is independently developed and its macOS app is available as a
+public preview for trusted-project evaluation, not a qualified production
+release. New contributors should expect a codebase in active evolution and
 value small, well-verified changes over large rewrites.
 
 ## Ways to contribute
@@ -234,9 +235,7 @@ than opening a fully public issue with the details.
 
 ## AI contributions
 
-Chipmunk is developed with Claude Code working with locally hosted models;
-Claude Code is the tool, and the models do the generation. When you
-contribute with an AI assistant:
+AI tools can help with development. When you contribute with an AI assistant:
 
 - **Verify everything the assistant claims.** Run the build, the tests, and
   the user workflow, and report actual results in the PR description.
