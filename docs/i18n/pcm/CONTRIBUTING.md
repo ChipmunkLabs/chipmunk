@@ -135,9 +135,10 @@ the owner's approval separately.
 
 ### Node/web prototype (optional)
 
-Dem keep the original prototype, and dem still dey test am:
+Dem don keep the original prototype for archive under `Legacy/prototype/`, and dem still dey test am for there:
 
 ```bash
+cd Legacy/prototype
 npm start   # runs the loopback host (node src/host.js)
 npm test    # runs node --test tests/
 ```
@@ -164,9 +165,10 @@ for your machine and report which ones pass.
   `ChatViewModel`, `SessionStoring`, and `OMLXClient`.
 - **`Phone/`** — Xcode project for the iPhone companion, with e own contract
   and visual fixture tests for `Phone/Tests/`.
-- **`src/`, `public/`, `tests/*.test.js`** — the original Stage-0 Node/web
-  prototype wey dem keep on purpose. The files and behavior help guide the
-  migration. No delete or replace them without discussion of the plan.
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`, `package.json`) —
+  the original Stage-0 Node/web prototype wey dem keep for archive on purpose.
+  The files and behavior help guide the migration. No delete or replace them
+  without discussion of the plan.
 - **`Tools/`** — scripts for build, signing, qualification, and verification
   (shell and Python), including `make-app.sh`, `qualify-local.sh`, and
   `verify-candidate.sh`.

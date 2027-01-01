@@ -112,12 +112,17 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Node/web 原型（可选）
 
-最初的原型被保留下来，并仍在接受测试：
+最初的原型已归档到 `Legacy/prototype/`，并仍在那里接受测试：
 
 ```bash
+cd Legacy/prototype
 npm start   # 运行 loopback 主机 (node src/host.js)
 npm test    # 运行 node --test tests/
 ```
+
+其运行时会话数据仍使用 Git 忽略的仓库根目录 `data/sessions` 存储，
+因此归档之前的会话仍然可用；嵌套的 `Legacy/prototype/data/` 路径也作为
+防御性规则保持被忽略。
 
 原型的测试笔记在[用户指南](docs/User-guide.md#original-nodeweb-prototype)中。
 
@@ -136,8 +141,9 @@ npm test    # 运行 node --test tests/
   以及通过真实的 `ChatViewModel`、`SessionStoring` 和 `OMLXClient` 的视图模型编排的单元测试。
 - **`Phone/`** —— iPhone 配套应用 Xcode 项目，带有自己的契约测试和 `Phone/Tests/`
   下的可视化样例测试。
-- **`src/`、`public/`、`tests/*.test.js`** —— 最初的 Stage-0 Node/web 原型，刻意保留。
-  其文件和行为可作为迁移参考；讨论方案之前，请不要删除或替换。
+- **`Legacy/prototype/`**（`src/`、`public/`、`tests/*.test.js`、`package.json`）——
+  最初的 Stage-0 Node/web 原型，已归档于此并刻意保留。其文件和行为可作为迁移参考；
+  讨论方案之前，请不要删除或替换。
 - **`Tools/`** —— 构建、签名、验证和检查脚本（shell 与 Python），包括 `make-app.sh`、
   `qualify-local.sh` 和 `verify-candidate.sh`。
 - **`docs/`** —— 指南与记录：[用户指南](docs/User-guide.md)、[发布与回滚](docs/Mac-release.md)、

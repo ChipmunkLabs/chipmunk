@@ -1,9 +1,10 @@
 // store.js — durable session store for the Stage-0 spike.
 //
-// Storage is intentionally simple: one JSON file per session under
-// ./data/sessions. This is the disposable "spike" choice the roadmap calls
-// for. The shape (id, monotonic event position, per-message state) is chosen
-// so a later move to SQLite with migrations is mechanical, not a rewrite.
+// Storage is intentionally simple: one JSON file per session under the
+// repository-root data/sessions directory. This is the disposable "spike"
+// choice the roadmap calls for. The shape (id, monotonic event position,
+// per-message state) is chosen so a later move to SQLite with migrations is
+// mechanical, not a rewrite.
 //
 // Message states are honest and explicit (roadmap design principle 4):
 //   complete | interrupted | failed | canceled
@@ -15,7 +16,11 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, '..', 'data', 'sessions');
+// The prototype is archived under Legacy/prototype/, but its runtime store
+// stays the original repository-root data/sessions directory so sessions
+// from before the archive move remain available. Walk up from src/ through
+// Legacy/prototype/ to the repository root.
+export const DATA_DIR = path.join(__dirname, '..', '..', '..', 'data', 'sessions');
 const SCHEMA_VERSION = 1;
 
 function nowIso() {

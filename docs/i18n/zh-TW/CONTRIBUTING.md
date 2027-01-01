@@ -95,9 +95,10 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Node/web 原型（選用）
 
-初期原型刻意保留，目前仍持續測試：
+初期原型已封存至 `Legacy/prototype/`，目前仍持續在那裡測試：
 
 ```bash
+cd Legacy/prototype
 npm start   # 執行 loopback 主機 (node src/host.js)
 npm test    # 執行 node --test tests/
 ```
@@ -114,7 +115,7 @@ npm test    # 執行 node --test tests/
 - **`Sources/ChipmunkApp/`** — 只有 SwiftUI macOS 介面，外加 App 資源。
 - **`tests/ChipmunkCoreTests/`** 與 **`tests/ChipmunkAppTests/`** — 透過真實的 `ChatViewModel`、`SessionStoring`、`OMLXClient` 對核心邏輯與 view model 協調流程的單元測試。
 - **`Phone/`** — iPhone 搭配 App Xcode 專案，含自己的契約與 `Phone/Tests/` 下的視覺測試資料。
-- **`src/`、`public/`、`tests/*.test.js`** — 原始 Stage-0 Node/web 原型，刻意保留。其檔案與行為可作為移轉參考；未討論計畫前不要刪除或取代。
+- **`Legacy/prototype/`**（`src/`、`public/`、`tests/*.test.js`、`package.json`） — 原始 Stage-0 Node/web 原型，已封存並刻意保留。其檔案與行為可作為移轉參考；未討論計畫前不要刪除或取代。
 - **`Tools/`** — 建置、簽章、驗收與驗證指令碼（shell 與 Python），含 `make-app.sh`、`qualify-local.sh`、`verify-candidate.sh`。
 - **`docs/`** — 指南與記錄：[使用者指南](../../../docs/User-guide.md)、[發布與版本回復](../../../docs/Mac-release.md)、[roadmap 狀態](../../../docs/Mac-roadmap-status.md)、[隔離 Python](../../../docs/Isolated-Python.md)等。
 - **`.github/ISSUE_TEMPLATE/`** — [bug 報告範本](../../../.github/ISSUE_TEMPLATE/bug_report.md)。

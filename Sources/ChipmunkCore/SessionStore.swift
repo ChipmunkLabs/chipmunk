@@ -137,7 +137,7 @@ public struct SessionRestoreReport: Sendable, Equatable {
 }
 
 /// Durable session store: one JSON file per session, mirroring the
-/// Stage-0 prototype (src/store.js). Writes go to a temp file and are
+/// Stage-0 prototype (Legacy/prototype/src/store.js). Writes go to a temp file and are
 /// then atomically replaced into place, so a crash mid-write never
 /// leaves a torn session — and a crash during the swap cannot lose
 /// the previous version either.

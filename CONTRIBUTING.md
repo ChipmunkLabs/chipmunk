@@ -133,12 +133,19 @@ signing, and real-device pairing remain separate owner-approved steps.
 
 ### Node/web prototype (optional)
 
-The original prototype is preserved and still tested:
+The original prototype is archived under `Legacy/prototype/` and still
+tested from there:
 
 ```bash
+cd Legacy/prototype
 npm start   # runs the loopback host (node src/host.js)
 npm test    # runs node --test tests/
 ```
+
+Its runtime session data still uses the repository-root
+`data/sessions` store (Git-ignored), so sessions from before the archive
+move remain available; a nested `Legacy/prototype/data/` path stays Git-
+ignored defensively.
 
 Testing notes for the prototype live in the
 [user guide](docs/User-guide.md#original-nodeweb-prototype).
@@ -162,8 +169,9 @@ Run the relevant checks on your machine and report which ones passed.
   `ChatViewModel`, `SessionStoring`, and `OMLXClient`.
 - **`Phone/`** — the iPhone companion Xcode project with its own contract
   and visual fixture tests under `Phone/Tests/`.
-- **`src/`, `public/`, `tests/*.test.js`** — the original Stage-0 Node/web
-  prototype, preserved deliberately. Its files and behavior inform the
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`,
+  `package.json`) — the original Stage-0 Node/web prototype, archived
+  here and preserved deliberately. Its files and behavior inform the
   migration; do not delete or replace them without discussing the plan.
 - **`Tools/`** — build, signing, qualification, and verification scripts
   (shell and Python), including `make-app.sh`, `qualify-local.sh`, and

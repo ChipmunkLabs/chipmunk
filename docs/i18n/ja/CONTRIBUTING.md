@@ -98,9 +98,10 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Node/webプロトタイプ(オプション)
 
-元のプロトタイプは保存されており、テストも継続されています。
+元のプロトタイプは `Legacy/prototype/` にアーカイブされており、テストも継続されています。
 
 ```bash
+cd Legacy/prototype
 npm start   # loopbackホストを実行 (node src/host.js)
 npm test    # node --test tests/ を実行
 ```
@@ -117,7 +118,7 @@ npm test    # node --test tests/ を実行
 - **`Sources/ChipmunkApp/`** — SwiftUI macOSインターフェースのみとアプリリソース。
 - **`tests/ChipmunkCoreTests/`** と **`tests/ChipmunkAppTests/`** — 実際の `ChatViewModel`、`SessionStoring`、`OMLXClient` によるコアロジックとビューモデルの連携処理のユニットテスト。
 - **`Phone/`** — 独自のコントラクトと `Phone/Tests/` 配下のビジュアルフィクスチャテストを備えたiPhone向けコンパニオンアプリXcodeプロジェクト。
-- **`src/`、`public/`、`tests/*.test.js`** — 元のStage-0 Node/webプロトタイプ。意図的に保持されています。ファイルと挙動は移行の参考になります。計画を相談せずに削除・置換しないでください。
+- **`Legacy/prototype/`**（`src/`、`public/`、`tests/*.test.js`、`package.json`） — 元のStage-0 Node/webプロトタイプ。意図的にアーカイブされています。ファイルと挙動は移行の参考になります。計画を相談せずに削除・置換しないでください。
 - **`Tools/`** — ビルド、署名、動作確認、検証スクリプト(shellとPython)。`make-app.sh`、`qualify-local.sh`、`verify-candidate.sh` を含む。
 - **`docs/`** — ガイドと記録:[ユーザーガイド](../../../docs/User-guide.md)、[リリースとロールバック](../../../docs/Mac-release.md)、[ロードマップ状況](../../../docs/Mac-roadmap-status.md)、[隔離Python](../../../docs/Isolated-Python.md)、ほか。
 - **`.github/ISSUE_TEMPLATE/`** — [バグレポートテンプレート](../../../.github/ISSUE_TEMPLATE/bug_report.md)。

@@ -134,9 +134,10 @@ passos separados, aprovados pelo proprietário.
 
 ### Protótipo Node/web (opcional)
 
-O protótipo original é preservado e continua sendo testado:
+O protótipo original está arquivado em `Legacy/prototype/` e continua sendo testado a partir de lá:
 
 ```bash
+cd Legacy/prototype
 npm start   # executa o host em loopback (node src/host.js)
 npm test    # executa node --test tests/
 ```
@@ -163,9 +164,10 @@ as verificações pertinentes na sua máquina e informe quais tiveram êxito.
   unitários da lógica do núcleo e da orquestração dos view-models por meio do
   `ChatViewModel`, `SessionStoring` e `OMLXClient` reais.
 - **`Phone/`** — o projeto Xcode do app complementar para iPhone, com seus próprios testes de contrato e de referência visual em `Phone/Tests/`.
-- **`src/`, `public/`, `tests/*.test.js`** — o protótipo original Stage-0
-  Node/web, preservado deliberadamente. Seus arquivos e comportamento informam
-  a migração; não os exclua nem os substitua sem discutir o plano.
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`, `package.json`) —
+  o protótipo original Stage-0 Node/web, arquivado deliberadamente. Seus
+  arquivos e comportamento informam a migração; não os exclua nem os
+  substitua sem discutir o plano.
 - **`Tools/`** — scripts de build, assinatura, qualificação e verificação
   (shell e Python), incluindo `make-app.sh`, `qualify-local.sh` e
   `verify-candidate.sh`.

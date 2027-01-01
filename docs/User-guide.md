@@ -996,9 +996,14 @@ with the local build, test, and packaging checks above.
 
 ### Original Node/web prototype
 
-The original Stage-0 Node/web prototype is still in the repository
-(`package.json`, `src/`, `public/`) and is preserved for reference; it
-has not been replaced. Its tests run with `npm test`.
+The original Stage-0 Node/web prototype is archived under
+`Legacy/prototype/` (`package.json`, `src/`, `public/`, `tests/`) and is
+preserved for reference; it has not been replaced. Its tests run with
+`npm test` from `Legacy/prototype/`, or `npm --prefix Legacy/prototype test`
+from the repository root. Its runtime session data still uses the repository-root
+`data/sessions` store (Git-ignored), so sessions from before the archive
+move remain available; a nested `Legacy/prototype/data/` path stays Git-
+ignored defensively.
 
 ### Storage and guided work
 

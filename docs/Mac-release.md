@@ -57,7 +57,7 @@ windows keeps the app available for scheduled tasks. Use **⌘Q** to quit.
 | Scratchpad | Typed commands, local rewrites and optional push-to-talk. | Selection, interruption, transcript and undo checks use typed or simulated inputs. A real microphone and denied permission paths need a human check. |
 | Desktop Chip | Optional desktop companion with clickable activity states. | Native panel and focus checks on one Mac. Verify multiple physical displays, motion preferences and extended energy use. |
 
-This package contains the Mac app. The native [iPhone companion](../Phone/README.md) is built separately and has not been signed or distributed. This package includes no systemwide voice control, paid hosting service, public listener or unattended shell. The earlier web prototype has its own tests and is not bundled.
+This package contains the Mac app. The native [iPhone companion](../Phone/README.md) is built separately and has not been signed or distributed. This package includes no systemwide voice control, paid hosting service, public listener or unattended shell. The earlier web prototype, archived under `Legacy/prototype/`, has its own tests and is not bundled.
 
 ## What can leave the Mac
 
@@ -164,7 +164,7 @@ unencrypted. Protect it like the full contents of the library.
 ```bash
 swift test --skip ZZDesignCompareTests
 swift test -c release --skip ZZDesignCompareTests
-npm test
+npm --prefix Legacy/prototype test
 git diff --check
 ```
 

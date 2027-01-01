@@ -142,9 +142,10 @@ vom Betreiber freigegebene Schritte.
 
 ### Node/web-Prototyp (optional)
 
-Der ursprüngliche Prototyp bleibt erhalten und wird weiterhin getestet:
+Der ursprüngliche Prototyp ist unter `Legacy/prototype/` archiviert und wird weiterhin dort getestet:
 
 ```bash
+cd Legacy/prototype
 npm start   # startet den Loopback-Host (node src/host.js)
 npm test    # führt node --test tests/ aus
 ```
@@ -171,8 +172,8 @@ und melde, welche erfolgreich waren.
   reale `ChatViewModel`, `SessionStoring` und `OMLXClient`.
 - **`Phone/`** — das iPhone-Companion-Xcode-Projekt mit seinen eigenen
   Vertrags- und visuellen Tests mit Testdaten unter `Phone/Tests/`.
-- **`src/`, `public/`, `tests/*.test.js`** — der originale Stage-0-Node/web-Prototyp,
-  bewusst erhalten. Seine Dateien und sein Verhalten dienen als Grundlage für die Migration; lösche oder ersetze sie nicht, ohne den Plan zu besprechen.
+- **`Legacy/prototype/`** (`src/`, `public/`, `tests/*.test.js`, `package.json`) —
+  der originale Stage-0-Node/web-Prototyp, bewusst archiviert. Seine Dateien und sein Verhalten dienen als Grundlage für die Migration; lösche oder ersetze sie nicht, ohne den Plan zu besprechen.
 - **`Tools/`** — Build-, Signierungs-, Qualifizierungs- und Prüfskripte (Shell und Python), einschließlich `make-app.sh`,
   `qualify-local.sh` und `verify-candidate.sh`.
 - **`docs/`** — Guides und Aufzeichnungen: das [Benutzerhandbuch](../../../docs/User-guide.md),

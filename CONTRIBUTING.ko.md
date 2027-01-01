@@ -96,12 +96,17 @@ xcodebuild -project Phone/Chipmunk.xcodeproj \
 
 ### Node/web 프로토타입 (선택 사항)
 
-원래 프로토타입은 보존되어 계속 테스트됩니다.
+원래 프로토타입은 `Legacy/prototype/`에 보존 아카이브되어 그곳에서 계속 테스트됩니다.
 
 ```bash
+cd Legacy/prototype
 npm start   # loopback 호스트를 실행합니다 (node src/host.js)
 npm test    # node --test tests/를 실행합니다
 ```
+
+런타임 세션 데이터는 여전히 Git-무시되는 저장소 최상위 `data/sessions` 저장소를
+사용하므로 아카이브 이전의 세션도 그대로 사용할 수 있습니다. 중첩된
+`Legacy/prototype/data/` 경로도 방어적으로 Git-무시됩니다.
 
 프로토타입 테스트 기록은 [사용자 가이드](docs/User-guide.md#original-nodeweb-prototype)에 있습니다.
 
@@ -115,7 +120,7 @@ npm test    # node --test tests/를 실행합니다
 - **`Sources/ChipmunkApp/`** — SwiftUI macOS 인터페이스와 앱 리소스만 다룹니다.
 - **`tests/ChipmunkCoreTests/`** 및 **`tests/ChipmunkAppTests/`** — 실제 `ChatViewModel`, `SessionStoring`, `OMLXClient`를 통과하는 코어 로직 및 뷰 모델 오케스트레이션 단위 테스트.
 - **`Phone/`** — 별도의 계약과 `Phone/Tests/`의 시각적 테스트 자료를 갖춘 iPhone 연동 앱 Xcode 프로젝트.
-- **`src/`, `public/`, `tests/*.test.js`** — 의도적으로 보존된 원래 Stage-0 Node/web 프로토타입. 파일과 동작이 마이그레이션의 참고 자료가 되므로 계획을 논의하지 않고 삭제하거나 교체하지 마세요.
+- **`Legacy/prototype/`**(`src/`, `public/`, `tests/*.test.js`, `package.json`) — 의도적으로 보존 아카이브된 원래 Stage-0 Node/web 프로토타입. 파일과 동작이 마이그레이션의 참고 자료가 되므로 계획을 논의하지 않고 삭제하거나 교체하지 마세요.
 - **`Tools/`** — 빌드, 서명, 검증 및 확인 스크립트(셸과 Python). `make-app.sh`, `qualify-local.sh`, `verify-candidate.sh` 포함.
 - **`docs/`** — 가이드와 기록: [사용자 가이드](docs/User-guide.md), [릴리스 및 롤백](docs/Mac-release.md), [로드맵 현황](docs/Mac-roadmap-status.md), [격리된 Python](docs/Isolated-Python.md) 등.
 - **`.github/ISSUE_TEMPLATE/`** — [버그 신고 템플릿](.github/ISSUE_TEMPLATE/bug_report.md).

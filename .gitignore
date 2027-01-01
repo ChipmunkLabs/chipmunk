@@ -1,7 +1,13 @@
 # Runtime session data for the Stage-0 host (never commit transcripts).
+# The root store predates the archive move and stays in place, untouched.
 /data/
 
-# Dependencies, if the prototype later gains them.
+# Defensive: the archived prototype's store resolves to the repository-root
+# /data/ store above; keep any nested Legacy/prototype/data/ ignored too.
+/Legacy/prototype/data/
+
+# Dependencies, if the prototype later gains them. The unanchored
+# node_modules/ rule further down also covers Legacy/prototype/node_modules/.
 /node_modules/
 
 # OS junk.
